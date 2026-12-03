@@ -10,6 +10,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const saveRuleBtn = document.getElementById('saveRuleBtn');
   const descText = document.querySelector('.description');
 
+  document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
+
   // Master switch: while it is off Tab Master leaves every tab title and icon alone.
   const masterToggle = document.getElementById('masterToggle');
   const offNote = document.getElementById('offNote');
@@ -19,6 +21,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('ext-off', !on);
     offNote.classList.toggle('hidden', on);
     mainContent.inert = !on;
+    saveRuleBtn.disabled = !on;
   }
   chrome.storage.local.get(['extensionEnabled'], (stored) => renderEnabled(stored.extensionEnabled !== false));
   masterToggle.addEventListener('change', () => chrome.storage.local.set({ extensionEnabled: masterToggle.checked }));
@@ -132,7 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
             actionEmoji.value = matchedRule.actionIconValue || '';
           }
           
-          saveRuleBtn.textContent = "Update rule";
+          saveRuleBtn.title = "Update rule";
+          saveRuleBtn.setAttribute('aria-label', "Update rule");
           descText.textContent = "A rule already applies to this tab. Change it below.";
         } else {
           // No rule exists - default to exact match of current URL
@@ -190,6 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       chrome.storage.local.set({ rules }, () => {
         quickAddForm.classList.add('hidden');
+        saveRuleBtn.classList.add('hidden');
         successMessage.textContent = editingRuleId ? "Rule updated" : "Rule saved";
         successMessage.classList.remove('hidden');
         
