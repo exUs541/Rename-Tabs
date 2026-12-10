@@ -8,7 +8,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const actionEmoji = document.getElementById('actionEmoji');
   const successMessage = document.getElementById('successMessage');
   const saveRuleBtn = document.getElementById('saveRuleBtn');
-  const descText = document.querySelector('.description');
+  const deleteRuleBtn = document.getElementById('deleteRuleBtn');
+  const tempNote = document.getElementById('tempNote');
+  const removedNote = document.getElementById('removedNote');
+  const undoBtn = document.getElementById('undoBtn');
 
   document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
 
@@ -22,6 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
     offNote.classList.toggle('hidden', on);
     mainContent.inert = !on;
     saveRuleBtn.disabled = !on;
+    deleteRuleBtn.disabled = !on;
   }
   chrome.storage.local.get(['extensionEnabled'], (stored) => renderEnabled(stored.extensionEnabled !== false));
   masterToggle.addEventListener('change', () => chrome.storage.local.set({ extensionEnabled: masterToggle.checked }));
@@ -32,6 +36,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let editingRuleId = null;
   let originalMatchedRule = null;
   let currentActiveUrl = '';
+  let currentTabId = null;
+  let tempRule = null; // set from the right-click menu for this tab only
+  let removed = null;  // what the last delete took away, for Undo
 
   // Open settings dashboard
   openSettingsBtn.addEventListener('click', () => {
@@ -94,60 +101,105 @@ document.addEventListener('DOMContentLoaded', () => {
     renderSuggestions(e.target.value);
   });
 
+  function findMatchingRule(rules, url) {
+    const lowerUrl = url.toLowerCase();
+    return rules.find((rule) => {
+      const condition = rule.conditionValue.toLowerCase();
+      switch (rule.conditionType) {
+        case 'startsWith': return lowerUrl.startsWith(condition);
+        case 'endsWith': return lowerUrl.endsWith(condition);
+        case 'contains': return lowerUrl.includes(condition);
+        case 'notContains': return !lowerUrl.includes(condition);
+        case 'exact': return lowerUrl === condition;
+        default: return false;
+      }
+    }) || null;
+  }
+
+  // Fill the form with the rule that applies to this tab, or with defaults for a new one.
+  function showTabRule() {
+    chrome.storage.local.get(['rules', 'tempTabRules'], (result) => {
+      const rule = findMatchingRule(result.rules || [], currentActiveUrl);
+      originalMatchedRule = rule;
+      editingRuleId = rule ? rule.id : null;
+      tempRule = (result.tempTabRules || {})[currentTabId] || null;
+
+      conditionType.value = rule ? rule.conditionType : 'exact';
+      conditionValue.value = rule ? rule.conditionValue : currentActiveUrl;
+      actionTitle.value = rule ? rule.actionTitle || '' : '';
+      actionEmoji.value = rule && rule.actionIconType === 'emoji' ? rule.actionIconValue || '' : '';
+
+      const label = rule ? 'Update rule' : 'Save rule';
+      saveRuleBtn.title = label;
+      saveRuleBtn.setAttribute('aria-label', label);
+      deleteRuleBtn.classList.toggle('hidden', !rule && !tempRule);
+      tempNote.classList.toggle('hidden', !tempRule);
+
+      renderSuggestions(conditionType.value);
+    });
+  }
+
   // Fetch current tab URL
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs && tabs.length > 0) {
       currentActiveUrl = tabs[0].url;
-      const lowerUrl = currentActiveUrl.toLowerCase();
-
-      // Check if there is an existing rule for this URL
-      chrome.storage.local.get(['rules'], (result) => {
-        const rules = result.rules || [];
-        
-        let matchedRule = null;
-        for (const rule of rules) {
-          let isMatch = false;
-          const lowerCondition = rule.conditionValue.toLowerCase();
-          
-          switch (rule.conditionType) {
-            case 'startsWith': isMatch = lowerUrl.startsWith(lowerCondition); break;
-            case 'endsWith': isMatch = lowerUrl.endsWith(lowerCondition); break;
-            case 'contains': isMatch = lowerUrl.includes(lowerCondition); break;
-            case 'notContains': isMatch = !lowerUrl.includes(lowerCondition); break;
-            case 'exact': isMatch = lowerUrl === lowerCondition; break;
-          }
-          
-          if (isMatch) {
-            matchedRule = rule;
-            break;
-          }
-        }
-
-        if (matchedRule) {
-          // Rule already exists - populate form for editing
-          originalMatchedRule = matchedRule;
-          editingRuleId = matchedRule.id;
-          conditionType.value = matchedRule.conditionType;
-          conditionValue.value = matchedRule.conditionValue;
-          actionTitle.value = matchedRule.actionTitle || '';
-          
-          if (matchedRule.actionIconType === 'emoji') {
-            actionEmoji.value = matchedRule.actionIconValue || '';
-          }
-          
-          saveRuleBtn.title = "Update rule";
-          saveRuleBtn.setAttribute('aria-label', "Update rule");
-          descText.textContent = "A rule already applies to this tab. Change it below.";
-        } else {
-          // No rule exists - default to exact match of current URL
-          conditionType.value = 'exact';
-          conditionValue.value = currentActiveUrl;
-        }
-
-        // Render initial suggestions based on initial select value
-        renderSuggestions(conditionType.value);
-      });
+      currentTabId = tabs[0].id;
+      showTabRule();
     }
+  });
+
+  // Temporary rules live under the tab's id; content.js follows every change.
+  function setTempRule(rule, done) {
+    chrome.storage.local.get(['tempTabRules'], (result) => {
+      const tempTabRules = result.tempTabRules || {};
+      if (rule) tempTabRules[currentTabId] = rule;
+      else delete tempTabRules[currentTabId];
+      chrome.storage.local.set({ tempTabRules }, done);
+    });
+  }
+
+  // Delete what is acting on this tab. A temporary rule wins over a saved one, as in content.js.
+  deleteRuleBtn.addEventListener('click', () => {
+    const done = () => {
+      removedNote.classList.remove('hidden');
+      showTabRule();
+    };
+
+    if (tempRule) {
+      removed = { temp: tempRule };
+      setTempRule(null, done);
+      return;
+    }
+
+    chrome.storage.local.get(['rules'], (result) => {
+      const rules = result.rules || [];
+      const index = rules.findIndex(r => r.id === editingRuleId);
+      if (index === -1) return;
+      removed = { rule: rules[index], index };
+      rules.splice(index, 1);
+      chrome.storage.local.set({ rules }, done);
+    });
+  });
+
+  undoBtn.addEventListener('click', () => {
+    const last = removed;
+    if (!last) return;
+    removed = null;
+    const done = () => {
+      removedNote.classList.add('hidden');
+      showTabRule();
+    };
+
+    if (last.temp) {
+      setTempRule(last.temp, done);
+      return;
+    }
+
+    chrome.storage.local.get(['rules'], (result) => {
+      const rules = result.rules || [];
+      rules.splice(last.index, 0, last.rule);
+      chrome.storage.local.set({ rules }, done);
+    });
   });
 
   // Handle save/update
@@ -195,6 +247,8 @@ document.addEventListener('DOMContentLoaded', () => {
       chrome.storage.local.set({ rules }, () => {
         quickAddForm.classList.add('hidden');
         saveRuleBtn.classList.add('hidden');
+        deleteRuleBtn.classList.add('hidden');
+        removedNote.classList.add('hidden');
         successMessage.textContent = editingRuleId ? "Rule updated" : "Rule saved";
         successMessage.classList.remove('hidden');
         
