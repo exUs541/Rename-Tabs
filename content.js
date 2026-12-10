@@ -11,7 +11,7 @@ function captureOriginalState() {
     originalTitle = document.title;
   }
   if (!originalIconHref) {
-    const links = document.querySelectorAll("link[rel*='icon']");
+    const links = document.querySelectorAll("link[rel*='icon']:not([data-tab-master])");
     if (links.length > 0) {
       originalIconHref = links[0].href;
     }
@@ -26,8 +26,8 @@ if (document.readyState === 'loading') {
   captureOriginalState();
 }
 
-function resetToOriginal() {
-  // Disconnect observers
+// Stop enforcing the title and icon of the rule that was applied last.
+function stopObservers() {
   if (window.__tabCustomizerTitleObserver) {
     window.__tabCustomizerTitleObserver.disconnect();
     window.__tabCustomizerTitleObserver = null;
@@ -36,16 +36,19 @@ function resetToOriginal() {
     window.__tabCustomizerIconObserver.disconnect();
     window.__tabCustomizerIconObserver = null;
   }
-  
-  // Restore title
-  if (originalTitle && document.title !== originalTitle) {
-    document.title = originalTitle;
+}
+
+function restoreIcon() {
+  const own = document.querySelectorAll("link[rel*='icon']:not([data-tab-master])");
+  const added = document.querySelector('link[data-tab-master]');
+  if (added) {
+    // A page without an icon link of its own got one from us. The browser may keep showing
+    // our icon when that link just disappears, so point it at the site's default icon.
+    if (own.length) added.remove();
+    else added.href = '/favicon.ico';
   }
-  
-  // Restore icon
   if (originalIconHref) {
-    const links = document.querySelectorAll("link[rel*='icon']");
-    links.forEach(link => {
+    own.forEach(link => {
       if (link.href !== originalIconHref) {
         link.href = originalIconHref;
       }
@@ -53,10 +56,24 @@ function resetToOriginal() {
   }
 }
 
+function resetToOriginal() {
+  stopObservers();
+  
+  // Restore title
+  if (originalTitle && document.title !== originalTitle) {
+    document.title = originalTitle;
+  }
+  
+  restoreIcon();
+}
+
 function applyRule(rule) {
   const newTitle = rule.actionTitle;
   const iconType = rule.actionIconType;
   const iconValue = rule.actionIconValue;
+  
+  // The observers of an earlier rule would put its title and icon back.
+  stopObservers();
   
   // 1. Title Override
   if (newTitle && newTitle.trim() !== '') {
@@ -112,7 +129,7 @@ function applyRule(rule) {
         links.forEach(link => {
           if (link.href !== iconUrl) {
             // Capture original favicon before overwriting
-            if (!originalIconHref) {
+            if (!originalIconHref && !link.dataset.tabMaster) {
               originalIconHref = link.href;
             }
             link.href = iconUrl;
@@ -124,6 +141,7 @@ function applyRule(rule) {
         if (!hasOurIcon && links.length === 0) {
           const link = document.createElement('link');
           link.rel = 'shortcut icon';
+          link.dataset.tabMaster = 'added';
           link.href = iconUrl;
           if (document.head) {
              document.head.appendChild(link);
@@ -144,18 +162,7 @@ function applyRule(rule) {
       }
     }
   } else {
-    if (window.__tabCustomizerIconObserver) {
-      window.__tabCustomizerIconObserver.disconnect();
-      window.__tabCustomizerIconObserver = null;
-    }
-    if (originalIconHref) {
-      let links = document.querySelectorAll("link[rel*='icon']");
-      links.forEach(link => {
-        if (link.href !== originalIconHref) {
-          link.href = originalIconHref;
-        }
-      });
-    }
+    restoreIcon();
   }
 }
 
