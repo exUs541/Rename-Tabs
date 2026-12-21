@@ -7,8 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const actionEmoji = $('actionEmoji');
   const addressInput = $('addressInput');
   const addressChips = $('addressChips');
-  const modeHint = $('modeHint');
-  const statusHint = $('statusHint');
+  const summary = $('summary');
+  const previewIcon = $('previewIcon');
   const saveRuleBtn = $('saveRuleBtn');
   const deleteRuleBtn = $('deleteRuleBtn');
   const successMessage = $('successMessage');
@@ -65,8 +65,29 @@ document.addEventListener('DOMContentLoaded', () => {
   let removed = null;        // what the last delete took away, for Undo
   let levels = [];
 
-  const iconPicker = TabMasterIcons.createPicker();
+  const iconPicker = TabMasterIcons.createPicker({ onChange: () => renderPreview() });
   $('iconSection').appendChild(iconPicker.element);
+
+  // ---- live preview: the tab as it will look
+  function renderPreview() {
+    previewIcon.textContent = '';
+    if (iconType === 'icon' && iconPicker.value.id) {
+      previewIcon.appendChild(TabMasterIcons.createBadge(iconPicker.value.id, iconPicker.value.color, 16));
+    } else if (iconType === 'image' && imageDataUrl) {
+      const img = document.createElement('img');
+      img.src = imageDataUrl;
+      img.alt = '';
+      previewIcon.appendChild(img);
+    } else if (iconType === 'emoji' && actionEmoji.value.trim()) {
+      previewIcon.textContent = actionEmoji.value.trim();
+    } else {
+      const placeholder = document.createElement('span');
+      placeholder.className = 'placeholder';
+      previewIcon.appendChild(placeholder);
+    }
+    // Empty means "keep the original name", so the original shows through.
+    if (tab && tab.title) actionTitle.placeholder = tab.title;
+  }
 
   // ---- icon: emoji, built-in icon or image
   const QUICK_EMOJIS = ['🚀', '🔥', '💻', '📊', '📝', '🛠️', '💡', '🔒', '🎨', '💬'];
@@ -79,6 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       actionEmoji.value = emoji;
       syncQuickEmojis();
+      renderPreview();
     });
     quickEmojis.appendChild(btn);
   });
@@ -87,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.classList.toggle('selected', btn.textContent === actionEmoji.value);
     });
   }
-  actionEmoji.addEventListener('input', syncQuickEmojis);
+  actionEmoji.addEventListener('input', () => { syncQuickEmojis(); renderPreview(); });
 
   function renderIconType() {
     document.querySelectorAll('[data-icon-type]').forEach((btn) => btn.classList.toggle('active', btn.dataset.iconType === iconType));
@@ -98,6 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-icon-type]').forEach((btn) => btn.addEventListener('click', () => {
     iconType = btn.dataset.iconType;
     renderIconType();
+    renderPreview();
   }));
 
   const imagePreview = $('imagePreview');
@@ -116,6 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  $('chooseImageBtn').addEventListener('click', () => $('imageFileInput').click());
   $('imageFileInput').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -128,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     renderImagePreview();
     renderHistory();
+    renderPreview();
   });
 
   // ---- recent images: the newest 7 of the last 14, can be hidden and cleared
@@ -164,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         imageDataUrl = dataUrl;
         renderImagePreview();
         renderHistory();
+        renderPreview();
       });
       historyGrid.appendChild(item);
     });
@@ -179,43 +205,46 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ---- apply to: address, coverage and duration
-  const MODE_HINTS = {
-    below: 'Applies to this address and every page below it, for example all pages of a section.',
-    exact: 'Applies to this exact address only, not to pages below it.',
-    tab: 'Applies to every page you open in this tab, whatever its address.'
-  };
-
   function currentCondition() {
     return mode === 'tab'
       ? { conditionType: Rules.TAB, conditionValue: '' }
       : Rules.ruleFromScope(mode, addressInput.value);
   }
 
+  // One sentence that says what the rule will do, or what is wrong with it.
   function renderScope() {
     document.querySelectorAll('[data-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
     document.querySelectorAll('[data-duration]').forEach((btn) => btn.classList.toggle('active', btn.dataset.duration === duration));
     addressInput.classList.toggle('dim', mode === 'tab');
     const typed = Rules.normalizeAddress(addressInput.value);
     addressChips.querySelectorAll('.suggestion-chip').forEach((chip) => chip.classList.toggle('selected', chip.dataset.value === typed));
-    modeHint.textContent = MODE_HINTS[mode];
 
     const condition = currentCondition();
-    let message;
-    let warn = false;
+    summary.textContent = '';
+    summary.classList.remove('warn');
     if (mode !== 'tab' && !condition.conditionValue) {
-      message = 'Enter the address this rule should apply to.';
-      warn = true;
-    } else if (mode !== 'tab' && !Rules.matches(condition, tab.url)) {
-      message = 'This address does not match the page you are on, so the rule will not apply here.';
-      warn = true;
-    } else {
-      const existing = (duration === 'temporary' ? tempRules : rules)
-        .some((rule) => Rules.scopeKey(rule) === Rules.scopeKey(condition));
-      message = (existing ? 'Updates the existing rule for this address.' : 'Adds a new rule. Your other rules stay as they are.')
-        + ' If several rules match a page, the most specific address wins.';
+      summary.textContent = 'Enter the address this rule should apply to.';
+      summary.classList.add('warn');
+      return;
     }
-    statusHint.textContent = message;
-    statusHint.classList.toggle('warn', warn);
+    if (mode !== 'tab' && !Rules.matches(condition, tab.url)) {
+      summary.textContent = 'This address does not match the page you are on, so the rule will not apply here.';
+      summary.classList.add('warn');
+      return;
+    }
+
+    const append = (text) => summary.append(text);
+    const address = document.createElement('strong');
+    address.textContent = condition.conditionValue;
+    if (mode === 'tab') append('Every page in this tab');
+    else {
+      summary.append(address);
+      append(mode === 'below' ? ' and everything below it' : ' only');
+    }
+    append(duration === 'temporary' ? '. Until the tab is closed.' : '. Kept until you delete it.');
+    const existing = (duration === 'temporary' ? tempRules : rules)
+      .some((rule) => Rules.scopeKey(rule) === Rules.scopeKey(condition));
+    if (existing) append(' Updates the saved rule.');
   }
 
   document.querySelectorAll('[data-mode]').forEach((btn) => btn.addEventListener('click', () => {
@@ -293,6 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
       levels = Rules.addressLevels(tab.url);
       renderChips();
       renderScope();
+      renderPreview();
 
       const label = rule ? 'Update rule' : 'Save rule';
       saveRuleBtn.title = label;

@@ -28,13 +28,13 @@
 
   <main class="content" id="mainContent">
     <form id="ruleForm" autocomplete="off">
-      <div class="form-group">
-        <label for="actionTitle">Tab name</label>
-        <input type="text" id="actionTitle" placeholder="Keep original name">
+      <div class="tab-field">
+        <span class="tab-preview-icon" id="previewIcon" aria-hidden="true"></span>
+        <input type="text" id="actionTitle" placeholder="Keep original name" aria-label="Tab name" title="Tab name. Leave it empty to keep the original name.">
       </div>
 
-      <div class="form-group">
-        <span class="label" id="iconLabel">Icon</span>
+      <section class="group">
+        <span class="group-title" id="iconLabel">Icon</span>
         <div class="segmented" role="group" aria-labelledby="iconLabel">
           <button type="button" class="seg-btn" data-icon-type="emoji">Emoji</button>
           <button type="button" class="seg-btn" data-icon-type="icon">Icons</button>
@@ -49,11 +49,14 @@
         <div id="iconSection" class="icon-section hidden"></div>
 
         <div id="imageSection" class="icon-section hidden">
-          <div class="file-row">
-            <input type="file" id="imageFileInput" accept="image/png, image/jpeg, image/gif, image/x-icon, image/svg+xml" aria-label="Icon image">
+          <div class="image-row">
             <div id="imagePreview" class="image-preview"></div>
+            <button type="button" class="ghost-btn" id="chooseImageBtn" title="PNG, JPG, GIF, ICO or SVG. A GIF is shown as a still image.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+              Choose image
+            </button>
+            <input type="file" id="imageFileInput" accept="image/png, image/jpeg, image/gif, image/x-icon, image/svg+xml" aria-label="Icon image" hidden>
           </div>
-          <p class="caption">PNG, JPG, GIF, ICO or SVG. GIFs show their first frame: browsers do not animate tab icons.</p>
           <div class="history">
             <div class="history-head">
               <span class="history-title">Recent images</span>
@@ -68,28 +71,28 @@
             <p class="caption hidden" id="historyEmpty">Images you use for a tab show up here.</p>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="form-group">
-        <label for="addressInput">Apply to</label>
+      <section class="group divided">
+        <label class="group-title" for="addressInput">Apply to</label>
         <input type="text" id="addressInput" placeholder="e.g. website.com/section" spellcheck="false">
         <div class="suggestions-container" id="addressChips" role="group" aria-label="Shorten the address"></div>
         <div class="segmented" id="modeSelector" role="group" aria-label="Which addresses the rule covers">
-          <button type="button" class="seg-btn" data-mode="below">Page and below</button>
-          <button type="button" class="seg-btn" data-mode="exact">This page only</button>
-          <button type="button" class="seg-btn" data-mode="tab">Whole tab</button>
+          <button type="button" class="seg-btn" data-mode="below" title="This address and every page below it">Page and below</button>
+          <button type="button" class="seg-btn" data-mode="exact" title="This exact address only">This page only</button>
+          <button type="button" class="seg-btn" data-mode="tab" title="Every page you open in this tab">Whole tab</button>
         </div>
-        <p class="caption" id="modeHint"></p>
-      </div>
+      </section>
 
-      <div class="form-group">
-        <span class="label" id="durationLabel">Keep the rule</span>
+      <section class="group inline">
+        <span class="group-title" id="durationLabel">Keep</span>
         <div class="segmented" id="durationSelector" role="group" aria-labelledby="durationLabel">
-          <button type="button" class="seg-btn" data-duration="temporary">Until this tab is closed</button>
-          <button type="button" class="seg-btn" data-duration="permanent">Permanently</button>
+          <button type="button" class="seg-btn" data-duration="temporary" title="The rule is removed when this tab is closed">Until tab closes</button>
+          <button type="button" class="seg-btn" data-duration="permanent" title="The rule stays until you delete it">Permanently</button>
         </div>
-        <p class="caption" id="statusHint" role="status"></p>
-      </div>
+      </section>
+
+      <p class="summary" id="summary" role="status" title="If several rules match a page, the most specific address wins."></p>
     </form>
 
     <div id="successMessage" class="success-message hidden" role="status">Rule saved</div>
