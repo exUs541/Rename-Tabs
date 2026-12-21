@@ -104,6 +104,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     quickEmojis.appendChild(btn);
   });
+  const emojiHint = $('emojiHint');
+  emojiHint.textContent = TabMasterIcons.emojiPickerHint();
+  emojiHint.classList.toggle('hidden', !emojiHint.textContent);
   function syncQuickEmojis() {
     quickEmojis.querySelectorAll('.quick-emoji').forEach((btn) => {
       btn.classList.toggle('selected', btn.textContent === actionEmoji.value);

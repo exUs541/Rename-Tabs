@@ -29,3 +29,10 @@ test('colors that are not plain hex fall back to the default', () => {
   const svg = Buffer.from(I.dataUrl('home', '"><script>').split(',')[1], 'base64').toString('utf8');
   assert.ok(!svg.includes('script'));
 });
+
+test('emojiPickerHint names the shortcut of the platform', () => {
+  assert.match(I.emojiPickerHint('Win32'), /Win \+ \./);
+  assert.match(I.emojiPickerHint('Windows'), /Win \+ \./);
+  assert.match(I.emojiPickerHint('MacIntel'), /Ctrl \+ Cmd \+ Space/);
+  assert.equal(I.emojiPickerHint('Linux x86_64'), '');
+});

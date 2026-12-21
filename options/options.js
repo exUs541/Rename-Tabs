@@ -67,6 +67,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  const emojiHint = document.getElementById('emojiHint');
+  emojiHint.textContent = TabMasterIcons.emojiPickerHint();
+  emojiHint.classList.toggle('hidden', !emojiHint.textContent);
+
   loadShortcut();
   loadHistorySettings();
 
