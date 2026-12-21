@@ -167,15 +167,38 @@ function applyRule(rule) {
 }
 
 
+// After the extension is reloaded or updated, this content script is orphaned: chrome.runtime
+// is gone and every extension call throws. Detect that and stop quietly.
+function contextAlive() {
+  try {
+    return !!(chrome && chrome.runtime && chrome.runtime.id);
+  } catch (e) {
+    return false;
+  }
+}
+
+function shutDownOrphan() {
+  if (urlObserver) urlObserver.disconnect();
+  stopObservers();
+}
+
 // Which rule applies to this page: temporary rules of this tab and saved rules compete, the most
 // specific address wins (see lib/rules.js). Calls back with { rule, temporary } or null.
 function findAppliedRule(callback) {
-  chrome.runtime.sendMessage({ type: 'GET_TAB_RULE' }, (response) => {
-    const tempRules = chrome.runtime.lastError || !response ? [] : response.rules || [];
-    chrome.storage.local.get(['rules'], (result) => {
-      callback(TabMasterRules.pickRule(tempRules, result.rules || [], window.location.href), tempRules, result.rules || []);
+  if (!contextAlive()) {
+    shutDownOrphan();
+    return;
+  }
+  try {
+    chrome.runtime.sendMessage({ type: 'GET_TAB_RULE' }, (response) => {
+      const tempRules = chrome.runtime.lastError || !response ? [] : response.rules || [];
+      chrome.storage.local.get(['rules'], (result) => {
+        callback(TabMasterRules.pickRule(tempRules, result.rules || [], window.location.href), tempRules, result.rules || []);
+      });
     });
-  });
+  } catch (e) {
+    shutDownOrphan();
+  }
 }
 
 function checkRules() {
@@ -190,18 +213,25 @@ function checkRules() {
 }
 
 // Observe dynamic SPA transitions
-chrome.storage.local.get(['extensionEnabled'], (stored) => {
-  extensionEnabled = stored.extensionEnabled !== false;
-  checkRules();
-});
+if (contextAlive()) {
+  chrome.storage.local.get(['extensionEnabled'], (stored) => {
+    extensionEnabled = stored.extensionEnabled !== false;
+    checkRules();
+  });
+}
 let lastUrl = location.href;
-new MutationObserver(() => {
+const urlObserver = new MutationObserver(() => {
+  if (!contextAlive()) {
+    shutDownOrphan();
+    return;
+  }
   const url = location.href;
   if (url !== lastUrl) {
     lastUrl = url;
     checkRules();
   }
-}).observe(document.documentElement, { subtree: true, childList: true });
+});
+urlObserver.observe(document.documentElement, { subtree: true, childList: true });
 
 // Listen for updates from options page, background context menu, or sync triggers
 chrome.storage.onChanged.addListener((changes, namespace) => {
@@ -230,6 +260,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // ── Customize window ──────────────────────────────────────────────────────────
 
 function showCustomizerModal(currentTitle, currentUrl) {
+  if (!contextAlive()) return;
   findAppliedRule((applied, tempRules, rules) => {
     drawModal({
       applied,
