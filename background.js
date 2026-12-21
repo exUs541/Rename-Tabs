@@ -153,10 +153,9 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
   }
 });
 
-// The rename window is the toolbar popup. The right-click entries open it for the clicked tab;
-// the keyboard shortcut is the browser's own "activate the extension" command (see manifest.json).
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== "customize-tab" && info.menuItemId !== "customize-tab-page") return;
+// The rule window is the toolbar popup. The right-click entries and the "set-rule" keyboard
+// shortcut open it for the tab they were used on.
+async function openRulePopup(tab) {
   if (!tab || !tab.id) return;
   try {
     // The popup always belongs to the selected tab, so select the clicked one first.
@@ -171,4 +170,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       height: 640
     });
   }
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "customize-tab" || info.menuItemId === "customize-tab-page") openRulePopup(tab);
+});
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'set-rule') return;
+  openRulePopup(tab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]);
 });

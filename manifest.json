@@ -30,11 +30,11 @@
     "default_title": "Open Tab Customizer Settings"
   },
   "commands": {
-    "_execute_action": {
+    "set-rule": {
       "suggested_key": {
         "default": "Alt+Shift+R"
       },
-      "description": "Rename this tab / change its icon"
+      "description": "Set a rule for this tab (rename it, change its icon)"
     }
   },
   "options_page": "options/options.html",

@@ -21,7 +21,7 @@
 - **Flexible URL rules**: match addresses that start with, end with, contain, do not contain or exactly equal your text. Matching ignores upper and lower case.
 - **One-click suggestions**: the popup offers ready-made matches for the current page, such as the whole site or its first folder.
 - **Works on modern web apps**: your title and icon stay in place when a site changes its own title or navigates without a reload.
-- **One window for everything**: the toolbar popup sets the tab name, the icon and where the rule applies. The right-click menu and the keyboard shortcut (default `Alt+Shift+R`, change it under `chrome://extensions/shortcuts` or with the keyboard button in the popup) open the same popup.
+- **One window for everything**: the toolbar popup sets the tab name, the icon and where the rule applies. The right-click menu and the "Set a rule for this tab" keyboard shortcut (default `Alt+Shift+R`, change it under `chrome://extensions/shortcuts` or with the keyboard button in the popup) open the same popup.
 - **Three kinds of icons**: an emoji, one of 36 built-in line icons in a color of your choice, or your own image (PNG, JPG, GIF, ICO or SVG). Browsers show a GIF as a still image: they do not animate tab icons.
 - **Editable address scope**: the popup shows the page address and lets you shorten or edit it, for example `website.com/module1` for everything below that section, or the full address for one page. Choose whether the rule lasts until the tab is closed or stays for good. When several rules match, the most specific address wins.
 - **Recent images**: pick a custom icon from your last 7 images (the last 14 are kept). Hide the list or clear the history at any time.

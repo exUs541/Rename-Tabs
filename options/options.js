@@ -255,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function loadShortcut() {
     chrome.commands.getAll((commands) => {
-      const command = (commands || []).find((c) => c.name === '_execute_action');
+      const command = (commands || []).find((c) => c.name === 'set-rule');
       const shortcut = command && command.shortcut;
       shortcutValue.textContent = shortcut || 'Not set';
       shortcutValue.classList.toggle('unset', !shortcut);

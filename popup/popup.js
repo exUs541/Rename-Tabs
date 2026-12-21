@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---- keyboard shortcut: the browser keeps the assignment, so the button opens its shortcuts page
   const shortcutBtn = $('shortcutBtn');
   chrome.commands.getAll((commands) => {
-    const command = (commands || []).find((c) => c.name === '_execute_action');
+    const command = (commands || []).find((c) => c.name === 'set-rule');
     const label = command && command.shortcut
       ? `Keyboard shortcut: ${command.shortcut}. Click to change it.`
       : 'No keyboard shortcut set. Click to choose one.';
