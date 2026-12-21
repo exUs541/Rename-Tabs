@@ -20,6 +20,10 @@ document.addEventListener('DOMContentLoaded', () => {
   
   const radioIconEmoji = document.querySelector('input[name="iconType"][value="emoji"]');
   const radioIconImage = document.querySelector('input[name="iconType"][value="image"]');
+  const radioIconIcon = document.querySelector('input[name="iconType"][value="icon"]');
+  const iconInputGroup = document.getElementById('iconInputGroup');
+  const iconPicker = TabMasterIcons.createPicker();
+  iconInputGroup.appendChild(iconPicker.element);
   const emojiInputGroup = document.getElementById('emojiInputGroup');
   const imageInputGroup = document.getElementById('imageInputGroup');
 
@@ -33,6 +37,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const importMergeBtn = document.getElementById('importMergeBtn');
   const importOverwriteBtn = document.getElementById('importOverwriteBtn');
   const importFileInput = document.getElementById('importFileInput');
+
+  // Keyboard shortcut and image history settings
+  const shortcutValue = document.getElementById('shortcutValue');
+  const shortcutBtn = document.getElementById('shortcutBtn');
+  const historyToggle = document.getElementById('historyToggle');
+  const historyCount = document.getElementById('historyCount');
+  const historyClearBtn = document.getElementById('historyClearBtn');
 
   let currentRules = [];
   let editingRuleId = null;
@@ -53,6 +64,19 @@ document.addEventListener('DOMContentLoaded', () => {
   chrome.storage.onChanged.addListener((changes, space) => {
     if (space === 'local' && changes.rules) {
       loadRules(); // reload if background synced new rules
+    }
+  });
+
+  const emojiHint = document.getElementById('emojiHint');
+  emojiHint.textContent = TabMasterIcons.emojiPickerHint();
+  emojiHint.classList.toggle('hidden', !emojiHint.textContent);
+
+  loadShortcut();
+  loadHistorySettings();
+
+  chrome.storage.onChanged.addListener((changes, space) => {
+    if (space === 'local' && (changes[TabMasterImages.HISTORY_KEY] || changes[TabMasterImages.HIDDEN_KEY])) {
+      loadHistorySettings();
     }
   });
 
@@ -184,56 +208,46 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Toggle Icon Input Type
-  radioIconEmoji.addEventListener('change', () => {
-    emojiInputGroup.classList.remove('hidden');
-    imageInputGroup.classList.add('hidden');
-  });
-
-  radioIconImage.addEventListener('change', () => {
-    emojiInputGroup.classList.add('hidden');
-    imageInputGroup.classList.remove('hidden');
+  function showIconInput(type) {
+    emojiInputGroup.classList.toggle('hidden', type !== 'emoji');
+    iconInputGroup.classList.toggle('hidden', type !== 'icon');
+    imageInputGroup.classList.toggle('hidden', type !== 'image');
+  }
+  [radioIconEmoji, radioIconIcon, radioIconImage].forEach((radio) => {
+    radio.addEventListener('change', () => showIconInput(radio.value));
   });
 
   // Image Upload Handler
-  actionImage.addEventListener('change', (e) => {
+  actionImage.addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-          // Scale down to max 64x64 to avoid Chrome Storage quota issues with large JPGs
-          const MAX_SIZE = 64;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_SIZE) {
-              height = Math.round(height * (MAX_SIZE / width));
-              width = MAX_SIZE;
-            }
-          } else {
-            if (height > MAX_SIZE) {
-              width = Math.round(width * (MAX_SIZE / height));
-              height = MAX_SIZE;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          ctx.drawImage(img, 0, 0, width, height);
-
-          currentImageBase64 = canvas.toDataURL('image/png');
-          imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
-        };
-        img.src = event.target.result;
-      };
-      reader.readAsDataURL(file);
-    } else {
+    if (!file) {
       currentImageBase64 = '';
       imagePreview.innerHTML = '<span class="preview-placeholder">No image selected</span>';
+      return;
+    }
+    try {
+      // Scaled down to 64x64 at most to stay clear of the browser storage quota
+      currentImageBase64 = await TabMasterImages.downscale(await TabMasterImages.readFile(file));
+      imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
+    } catch (err) {
+      console.warn('TabMaster: could not use this image.', err);
+      currentImageBase64 = '';
+      imagePreview.innerHTML = '<span class="preview-placeholder">This image could not be read</span>';
+    }
+  });
+
+  // Keyboard shortcut: the browser keeps the assignment, so the button opens its shortcuts page.
+  shortcutBtn.addEventListener('click', () => {
+    const scheme = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+    chrome.tabs.create({ url: scheme + '://extensions/shortcuts' });
+  });
+  window.addEventListener('focus', loadShortcut); // come back from the shortcuts page and see the change
+
+  // Image history
+  historyToggle.addEventListener('change', () => TabMasterImages.setHistoryHidden(!historyToggle.checked));
+  historyClearBtn.addEventListener('click', async () => {
+    if (confirm('Clear the history of recently used images? Your rules keep their icons.')) {
+      await TabMasterImages.clearHistory();
     }
   });
 
@@ -242,6 +256,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   // ====== Core Functions ======
+
+  function loadShortcut() {
+    chrome.commands.getAll((commands) => {
+      const command = (commands || []).find((c) => c.name === 'set-rule');
+      const shortcut = command && command.shortcut;
+      shortcutValue.textContent = shortcut || 'Not set';
+      shortcutValue.classList.toggle('unset', !shortcut);
+    });
+  }
+
+  async function loadHistorySettings() {
+    const { all, hidden } = await TabMasterImages.loadHistory();
+    historyToggle.checked = !hidden;
+    historyCount.textContent = `Currently saved: ${all.length}.`;
+    historyClearBtn.disabled = all.length === 0;
+  }
 
   function loadRules() {
     chrome.storage.local.get(['rules'], (result) => {
@@ -270,6 +300,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (rule.actionIconType === 'image') {
           iconHtml = `<img src="${escapeHtml(rule.actionIconValue)}" alt="">`;
         }
+        const isBuiltIn = rule.actionIconType === 'icon' && TabMasterIcons.has(rule.actionIconValue);
 
         // Build Title snippet
         const titleSnippet = rule.actionTitle
@@ -281,7 +312,9 @@ document.addEventListener('DOMContentLoaded', () => {
           'endsWith': 'Ends with',
           'contains': 'Contains',
           'notContains': 'Does not contain',
-          'exact': 'Exactly'
+          'exact': 'Exactly',
+          'urlPrefix': 'Within',
+          'urlExact': 'The page'
         };
 
         const isLocalOnly = isSyncEnabled && rule.actionIconType === 'image';
@@ -310,6 +343,9 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         `;
 
+        if (isBuiltIn) {
+          li.querySelector('.rule-icon-preview').appendChild(TabMasterIcons.createBadge(rule.actionIconValue, rule.actionIconColor, 24));
+        }
         li.querySelector('.edit-btn').addEventListener('click', () => editRule(rule.id));
         li.querySelector('.delete-btn').addEventListener('click', () => deleteRule(rule.id));
 
@@ -320,6 +356,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function openModal(rule = null) {
     ruleForm.reset();
+    iconPicker.set({ id: '', color: TabMasterIcons.DEFAULT_COLOR });
     imagePreview.innerHTML = '<span class="preview-placeholder">No image selected</span>';
     currentImageBase64 = '';
 
@@ -333,21 +370,22 @@ document.addEventListener('DOMContentLoaded', () => {
       if (rule.actionIconType === 'emoji') {
         radioIconEmoji.checked = true;
         actionEmoji.value = rule.actionIconValue;
-        emojiInputGroup.classList.remove('hidden');
-        imageInputGroup.classList.add('hidden');
+        showIconInput('emoji');
+      } else if (rule.actionIconType === 'icon') {
+        radioIconIcon.checked = true;
+        iconPicker.set({ id: rule.actionIconValue, color: rule.actionIconColor });
+        showIconInput('icon');
       } else {
         radioIconImage.checked = true;
         currentImageBase64 = rule.actionIconValue;
         imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
-        emojiInputGroup.classList.add('hidden');
-        imageInputGroup.classList.remove('hidden');
+        showIconInput('image');
       }
     } else {
       modalTitle.textContent = 'New rule';
       editingRuleId = null;
       radioIconEmoji.checked = true;
-      emojiInputGroup.classList.remove('hidden');
-      imageInputGroup.classList.add('hidden');
+      showIconInput('emoji');
     }
 
     ruleModal.classList.remove('hidden');
@@ -367,14 +405,16 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const iconType = radioIconEmoji.checked ? 'emoji' : radioIconIcon.checked ? 'icon' : 'image';
     const newRule = {
       id: editingRuleId || generateId(),
       conditionType: conditionType.value,
       conditionValue: cVal,
       actionTitle: actionTitle.value.trim(),
-      actionIconType: radioIconEmoji.checked ? 'emoji' : 'image',
-      actionIconValue: radioIconEmoji.checked ? actionEmoji.value.trim() : currentImageBase64
+      actionIconType: iconType,
+      actionIconValue: iconType === 'emoji' ? actionEmoji.value.trim() : iconType === 'icon' ? iconPicker.value.id : currentImageBase64
     };
+    if (iconType === 'icon') newRule.actionIconColor = iconPicker.value.color;
 
     if (editingRuleId) {
       const index = currentRules.findIndex(r => r.id === editingRuleId);
@@ -388,6 +428,7 @@ document.addEventListener('DOMContentLoaded', () => {
         alert("Could not save the rule: " + chrome.runtime.lastError.message + "\nThe browser storage may be full. Try a smaller image.");
         return;
       }
+      if (newRule.actionIconType === 'image') TabMasterImages.addToHistory(newRule.actionIconValue);
       renderRules();
       closeModal();
     });

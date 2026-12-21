@@ -24,36 +24,76 @@
   </header>
 
   <p id="offNote" class="off-note hidden" role="status">Tab Master is off. Your tabs keep their original names and icons.</p>
+  <p id="unsupportedNote" class="off-note hidden" role="status">Tab Master cannot change this page. Open a regular website to rename its tab.</p>
 
   <main class="content" id="mainContent">
-    <p id="tempNote" class="note hidden">A temporary rule applies to this tab.</p>
-
-    <form id="quickAddForm" class="quick-form">
-      <div class="form-group">
-        <label for="conditionType">When the address</label>
-        <div class="input-row">
-          <select id="conditionType">
-            <option value="startsWith">starts with</option>
-            <option value="endsWith">ends with</option>
-            <option value="contains">contains</option>
-            <option value="notContains">does not contain</option>
-            <option value="exact">is exactly</option>
-          </select>
-          <input type="text" id="conditionValue" required aria-label="Address text" spellcheck="false">
-        </div>
-        <div id="suggestions" class="suggestions-container hidden"></div>
+    <form id="ruleForm" autocomplete="off">
+      <div class="tab-field">
+        <span class="tab-preview-icon" id="previewIcon" aria-hidden="true"></span>
+        <input type="text" id="actionTitle" placeholder="Keep original name" aria-label="Tab name" title="Tab name. Leave it empty to keep the original name.">
       </div>
 
-      <div class="name-row">
-        <div class="form-group name-group">
-          <label for="actionTitle">Tab name</label>
-          <input type="text" id="actionTitle" placeholder="Keep original name">
+      <section class="group">
+        <span class="group-title" id="iconLabel">Icon</span>
+        <div class="segmented" role="group" aria-labelledby="iconLabel">
+          <button type="button" class="seg-btn" data-icon-type="emoji">Emoji</button>
+          <button type="button" class="seg-btn" data-icon-type="icon">Icons</button>
+          <button type="button" class="seg-btn" data-icon-type="image">Image</button>
         </div>
-        <div class="form-group icon-group">
-          <label for="actionEmoji">Icon</label>
-          <input type="text" id="actionEmoji" placeholder="–" maxlength="5" title="Emoji. For your own image, open the dashboard.">
+
+        <div id="emojiSection" class="icon-section">
+          <input type="text" id="actionEmoji" placeholder="Type or pick an emoji" maxlength="5" aria-label="Emoji">
+          <div class="quick-emojis" id="quickEmojis"></div>
+          <p class="caption hidden" id="emojiHint"></p>
         </div>
-      </div>
+
+        <div id="iconSection" class="icon-section hidden"></div>
+
+        <div id="imageSection" class="icon-section hidden">
+          <div class="image-row">
+            <div id="imagePreview" class="image-preview"></div>
+            <button type="button" class="ghost-btn" id="chooseImageBtn" title="PNG, JPG, GIF, ICO or SVG. A GIF is shown as a still image.">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+              Choose image
+            </button>
+            <input type="file" id="imageFileInput" accept="image/png, image/jpeg, image/gif, image/x-icon, image/svg+xml" aria-label="Icon image" hidden>
+          </div>
+          <div class="history">
+            <div class="history-head">
+              <span class="history-title">Recent images</span>
+              <span class="history-actions">
+                <button type="button" class="icon-btn" id="historyToggleBtn"></button>
+                <button type="button" class="icon-btn" id="historyClearBtn" title="Clear image history" aria-label="Clear image history">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>
+                </button>
+              </span>
+            </div>
+            <div class="history-grid" id="historyGrid"></div>
+            <p class="caption hidden" id="historyEmpty">Images you use for a tab show up here.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="group divided">
+        <label class="group-title" for="addressInput">Apply to</label>
+        <input type="text" id="addressInput" placeholder="e.g. website.com/section" spellcheck="false">
+        <div class="suggestions-container" id="addressChips" role="group" aria-label="Shorten the address"></div>
+        <div class="segmented" id="modeSelector" role="group" aria-label="Which addresses the rule covers">
+          <button type="button" class="seg-btn" data-mode="below" title="This address and every page below it">Page and below</button>
+          <button type="button" class="seg-btn" data-mode="exact" title="This exact address only">This page only</button>
+          <button type="button" class="seg-btn" data-mode="tab" title="Every page you open in this tab">Whole tab</button>
+        </div>
+      </section>
+
+      <section class="group inline">
+        <span class="group-title" id="durationLabel">Keep</span>
+        <div class="segmented" id="durationSelector" role="group" aria-labelledby="durationLabel">
+          <button type="button" class="seg-btn" data-duration="temporary" title="The rule is removed when this tab is closed">Until tab closes</button>
+          <button type="button" class="seg-btn" data-duration="permanent" title="The rule stays until you delete it">Permanently</button>
+        </div>
+      </section>
+
+      <p class="summary" id="summary" role="status" title="If several rules match a page, the most specific address wins."></p>
     </form>
 
     <div id="successMessage" class="success-message hidden" role="status">Rule saved</div>
@@ -62,17 +102,20 @@
 
   <!-- Outside <main> so the dashboard stays reachable while the master switch is off. -->
   <div class="action-row">
-    <button type="submit" form="quickAddForm" id="saveRuleBtn" class="primary-btn" title="Save rule" aria-label="Save rule">
+    <button type="submit" form="ruleForm" id="saveRuleBtn" class="primary-btn" title="Save rule" aria-label="Save rule">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
         <path d="M17 21v-8H7v8"/>
         <path d="M7 3v5h8"/>
       </svg>
     </button>
-    <button type="button" id="deleteRuleBtn" class="secondary-btn danger-btn hidden" title="Delete rule" aria-label="Delete rule">
+    <button type="button" id="deleteRuleBtn" class="secondary-btn danger-btn hidden" title="Delete the rule of this tab" aria-label="Delete the rule of this tab">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/>
       </svg>
+    </button>
+    <button type="button" id="shortcutBtn" class="secondary-btn" title="Set a keyboard shortcut" aria-label="Set a keyboard shortcut">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
     </button>
     <button type="button" id="openSettingsBtn" class="secondary-btn" title="Manage all rules" aria-label="Manage all rules">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -89,6 +132,9 @@
     </a>
     <a class="feedback-link" href="https://chromewebstore.google.com/detail/rename-tabs-change-tab-ic/mojpahfolammhpfnfdnghcnnpbaelnko/support" target="_blank" rel="noopener noreferrer">Feedback</a>
   </footer>
+  <script src="../lib/rules.js"></script>
+  <script src="../lib/images.js"></script>
+  <script src="../lib/icons.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

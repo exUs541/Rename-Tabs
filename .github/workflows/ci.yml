@@ -30,6 +30,10 @@ jobs:
         with:
           node-version: 20
 
+      # Unit tests for the rule matching in lib/rules.js.
+      - name: Run unit tests
+        run: node --test tests/*.test.mjs
+
       # Manifest V3, version format, locales, JSON and JavaScript syntax, no remote code.
       - name: Validate manifest and sources
         run: node .github/scripts/validate-extension.mjs

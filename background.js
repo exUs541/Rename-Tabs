@@ -1,3 +1,5 @@
+importScripts('lib/rules.js');
+
 chrome.storage.onChanged.addListener(async (changes, namespace) => {
   // Ignore changes if they don't involve rules
   if (!changes.rules) return;
@@ -72,64 +74,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // Keep message channel open for async
   }
 
+  // Temporary rules are kept per tab id as a list; see lib/rules.js for their shape.
   if (message.type === 'GET_TAB_RULE') {
     const tabId = sender.tab ? sender.tab.id : null;
     if (!tabId) {
-      sendResponse({ rule: null });
+      sendResponse({ rules: [] });
       return false;
     }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      sendResponse({ rule: tempTabRules[tabId] || null });
-    });
-    return true; // Keep channel open for async
-  }
-
-  if (message.type === 'SET_TEMP_RULE') {
-    const tabId = sender.tab ? sender.tab.id : message.tabId;
-    if (!tabId) {
-      sendResponse({ success: false });
-      return false;
-    }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      tempTabRules[tabId] = message.rule;
-      chrome.storage.local.set({ tempTabRules }, () => {
-        // Notify tab to update
-        chrome.tabs.sendMessage(tabId, { type: 'REFRESH_RULES' }, () => {
-          if (chrome.runtime.lastError) {
-            // Tab might not have content script running or be closed
-          }
-        });
-        sendResponse({ success: true });
-      });
-    });
-    return true; // Keep channel open for async
-  }
-
-  if (message.type === 'CLEAR_TEMP_RULE') {
-    const tabId = sender.tab ? sender.tab.id : message.tabId;
-    if (!tabId) {
-      sendResponse({ success: false });
-      return false;
-    }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      if (tempTabRules[tabId]) {
-        delete tempTabRules[tabId];
-        chrome.storage.local.set({ tempTabRules }, () => {
-          chrome.tabs.sendMessage(tabId, { type: 'REFRESH_RULES' }, () => {
-            if (chrome.runtime.lastError) {}
-          });
-          sendResponse({ success: true });
-        });
-      } else {
-        sendResponse({ success: true });
-      }
-    });
+    readTempRules(tabId).then((rules) => sendResponse({ rules }));
     return true; // Keep channel open for async
   }
 });
+
+async function readTempRules(tabId) {
+  const { tempTabRules } = await chrome.storage.local.get(['tempTabRules']);
+  return TabMasterRules.tempRulesOf((tempTabRules || {})[tabId]);
+}
 
 // Clean up temporary rules when tabs are closed
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -193,17 +153,30 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
   }
 });
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "customize-tab" || info.menuItemId === "customize-tab-page") {
-    chrome.tabs.sendMessage(tab.id, {
-      type: "OPEN_CUSTOMIZER_MODAL",
-      tabId: tab.id,
-      url: tab.url,
-      title: tab.title
-    }, (response) => {
-      if (chrome.runtime.lastError) {
-        console.warn("Could not open customizer modal (expected on non-content script tabs):", chrome.runtime.lastError.message);
-      }
+// The rule window is the toolbar popup. The right-click entries and the "set-rule" keyboard
+// shortcut open it for the tab they were used on.
+async function openRulePopup(tab) {
+  if (!tab || !tab.id) return;
+  try {
+    // The popup always belongs to the selected tab, so select the clicked one first.
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.action.openPopup({ windowId: tab.windowId });
+  } catch (e) {
+    // Older browsers cannot open the popup from code: show the same page in a small window.
+    chrome.windows.create({
+      url: chrome.runtime.getURL('popup/popup.html?tabId=' + tab.id),
+      type: 'popup',
+      width: 400,
+      height: 640
     });
   }
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "customize-tab" || info.menuItemId === "customize-tab-page") openRulePopup(tab);
+});
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'set-rule') return;
+  openRulePopup(tab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]);
 });
