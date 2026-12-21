@@ -57,7 +57,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const host = urlObj.hostname; 
       const domain = host.replace('www.', ''); 
 
-      if (type === 'startsWith') {
+      if (type === 'urlPrefix') {
+        TabMasterRules.addressLevels(currentActiveUrl).forEach((level) => suggestions.push(level.value));
+      } else if (type === 'urlExact') {
+        suggestions.push(TabMasterRules.pageAddress(currentActiveUrl));
+      } else if (type === 'startsWith') {
         suggestions.push(origin);
         suggestions.push(origin + '/');
         const segments = urlObj.pathname.split('/').filter(Boolean);
@@ -101,19 +105,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderSuggestions(e.target.value);
   });
 
+  // The saved rule that applies to a page: the most specific match wins, see lib/rules.js.
   function findMatchingRule(rules, url) {
-    const lowerUrl = url.toLowerCase();
-    return rules.find((rule) => {
-      const condition = rule.conditionValue.toLowerCase();
-      switch (rule.conditionType) {
-        case 'startsWith': return lowerUrl.startsWith(condition);
-        case 'endsWith': return lowerUrl.endsWith(condition);
-        case 'contains': return lowerUrl.includes(condition);
-        case 'notContains': return !lowerUrl.includes(condition);
-        case 'exact': return lowerUrl === condition;
-        default: return false;
-      }
-    }) || null;
+    const applied = TabMasterRules.pickRule([], rules, url);
+    return applied ? applied.rule : null;
   }
 
   // Fill the form with the rule that applies to this tab, or with defaults for a new one.
@@ -122,7 +117,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const rule = findMatchingRule(result.rules || [], currentActiveUrl);
       originalMatchedRule = rule;
       editingRuleId = rule ? rule.id : null;
-      tempRule = (result.tempTabRules || {})[currentTabId] || null;
+      const temp = TabMasterRules.pickRule(TabMasterRules.tempRulesOf((result.tempTabRules || {})[currentTabId]), [], currentActiveUrl);
+      tempRule = temp ? temp.rule : null;
 
       conditionType.value = rule ? rule.conditionType : 'exact';
       conditionValue.value = rule ? rule.conditionValue : currentActiveUrl;
@@ -148,11 +144,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Temporary rules live under the tab's id; content.js follows every change.
-  function setTempRule(rule, done) {
+  // Temporary rules live under the tab's id as a list; content.js follows every change.
+  // Passing `add` puts a rule back, passing `remove` takes one away.
+  function changeTempRules({ add, remove }, done) {
     chrome.storage.local.get(['tempTabRules'], (result) => {
       const tempTabRules = result.tempTabRules || {};
-      if (rule) tempTabRules[currentTabId] = rule;
+      let list = TabMasterRules.tempRulesOf(tempTabRules[currentTabId]);
+      if (remove) list = list.filter(r => TabMasterRules.scopeKey(r) !== TabMasterRules.scopeKey(remove));
+      if (add) list = [...list.filter(r => TabMasterRules.scopeKey(r) !== TabMasterRules.scopeKey(add)), add];
+      if (list.length) tempTabRules[currentTabId] = list;
       else delete tempTabRules[currentTabId];
       chrome.storage.local.set({ tempTabRules }, done);
     });
@@ -167,7 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (tempRule) {
       removed = { temp: tempRule };
-      setTempRule(null, done);
+      changeTempRules({ remove: tempRule }, done);
       return;
     }
 
@@ -191,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     if (last.temp) {
-      setTempRule(last.temp, done);
+      changeTempRules({ add: last.temp }, done);
       return;
     }
 

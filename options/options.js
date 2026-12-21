@@ -34,6 +34,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const importOverwriteBtn = document.getElementById('importOverwriteBtn');
   const importFileInput = document.getElementById('importFileInput');
 
+  // Keyboard shortcut and image history settings
+  const shortcutValue = document.getElementById('shortcutValue');
+  const shortcutBtn = document.getElementById('shortcutBtn');
+  const historyToggle = document.getElementById('historyToggle');
+  const historyCount = document.getElementById('historyCount');
+  const historyClearBtn = document.getElementById('historyClearBtn');
+
   let currentRules = [];
   let editingRuleId = null;
   let currentImageBase64 = '';
@@ -53,6 +60,15 @@ document.addEventListener('DOMContentLoaded', () => {
   chrome.storage.onChanged.addListener((changes, space) => {
     if (space === 'local' && changes.rules) {
       loadRules(); // reload if background synced new rules
+    }
+  });
+
+  loadShortcut();
+  loadHistorySettings();
+
+  chrome.storage.onChanged.addListener((changes, space) => {
+    if (space === 'local' && (changes[TabMasterImages.HISTORY_KEY] || changes[TabMasterImages.HIDDEN_KEY])) {
+      loadHistorySettings();
     }
   });
 
@@ -195,45 +211,36 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Image Upload Handler
-  actionImage.addEventListener('change', (e) => {
+  actionImage.addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-          // Scale down to max 64x64 to avoid Chrome Storage quota issues with large JPGs
-          const MAX_SIZE = 64;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_SIZE) {
-              height = Math.round(height * (MAX_SIZE / width));
-              width = MAX_SIZE;
-            }
-          } else {
-            if (height > MAX_SIZE) {
-              width = Math.round(width * (MAX_SIZE / height));
-              height = MAX_SIZE;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          ctx.drawImage(img, 0, 0, width, height);
-
-          currentImageBase64 = canvas.toDataURL('image/png');
-          imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
-        };
-        img.src = event.target.result;
-      };
-      reader.readAsDataURL(file);
-    } else {
+    if (!file) {
       currentImageBase64 = '';
       imagePreview.innerHTML = '<span class="preview-placeholder">No image selected</span>';
+      return;
+    }
+    try {
+      // Scaled down to 64x64 at most to stay clear of the browser storage quota
+      currentImageBase64 = await TabMasterImages.downscale(await TabMasterImages.readFile(file));
+      imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
+    } catch (err) {
+      console.warn('TabMaster: could not use this image.', err);
+      currentImageBase64 = '';
+      imagePreview.innerHTML = '<span class="preview-placeholder">This image could not be read</span>';
+    }
+  });
+
+  // Keyboard shortcut: the browser keeps the assignment, so the button opens its shortcuts page.
+  shortcutBtn.addEventListener('click', () => {
+    const scheme = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+    chrome.tabs.create({ url: scheme + '://extensions/shortcuts' });
+  });
+  window.addEventListener('focus', loadShortcut); // come back from the shortcuts page and see the change
+
+  // Image history
+  historyToggle.addEventListener('change', () => TabMasterImages.setHistoryHidden(!historyToggle.checked));
+  historyClearBtn.addEventListener('click', async () => {
+    if (confirm('Clear the history of recently used images? Your rules keep their icons.')) {
+      await TabMasterImages.clearHistory();
     }
   });
 
@@ -242,6 +249,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   // ====== Core Functions ======
+
+  function loadShortcut() {
+    chrome.commands.getAll((commands) => {
+      const command = (commands || []).find((c) => c.name === 'open-customizer');
+      const shortcut = command && command.shortcut;
+      shortcutValue.textContent = shortcut || 'Not set';
+      shortcutValue.classList.toggle('unset', !shortcut);
+    });
+  }
+
+  async function loadHistorySettings() {
+    const { all, hidden } = await TabMasterImages.loadHistory();
+    historyToggle.checked = !hidden;
+    historyCount.textContent = `Currently saved: ${all.length}.`;
+    historyClearBtn.disabled = all.length === 0;
+  }
 
   function loadRules() {
     chrome.storage.local.get(['rules'], (result) => {
@@ -281,7 +304,9 @@ document.addEventListener('DOMContentLoaded', () => {
           'endsWith': 'Ends with',
           'contains': 'Contains',
           'notContains': 'Does not contain',
-          'exact': 'Exactly'
+          'exact': 'Exactly',
+          'urlPrefix': 'Within',
+          'urlExact': 'The page'
         };
 
         const isLocalOnly = isSyncEnabled && rule.actionIconType === 'image';
@@ -388,6 +413,7 @@ document.addEventListener('DOMContentLoaded', () => {
         alert("Could not save the rule: " + chrome.runtime.lastError.message + "\nThe browser storage may be full. Try a smaller image.");
         return;
       }
+      if (newRule.actionIconType === 'image') TabMasterImages.addToHistory(newRule.actionIconValue);
       renderRules();
       closeModal();
     });

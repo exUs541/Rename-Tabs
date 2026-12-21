@@ -190,3 +190,7 @@ input[type="text"]:focus, select:focus { outline: none; border-color: var(--acce
   .top-header { flex-direction: column; }
   .settings-card { flex-direction: column; align-items: flex-start; }
 }
+
+.kbd { display: inline-block; padding: 1px 7px; font: inherit; font-size: 12px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.kbd.unset { font-weight: 400; color: var(--muted); }
+.setting-actions { align-items: center; }

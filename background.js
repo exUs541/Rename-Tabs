@@ -1,3 +1,5 @@
+importScripts('lib/rules.js');
+
 chrome.storage.onChanged.addListener(async (changes, namespace) => {
   // Ignore changes if they don't involve rules
   if (!changes.rules) return;
@@ -72,63 +74,101 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // Keep message channel open for async
   }
 
+  // Temporary rules are kept per tab id as a list; see lib/rules.js for their shape.
   if (message.type === 'GET_TAB_RULE') {
     const tabId = sender.tab ? sender.tab.id : null;
     if (!tabId) {
-      sendResponse({ rule: null });
+      sendResponse({ rules: [] });
       return false;
     }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      sendResponse({ rule: tempTabRules[tabId] || null });
-    });
+    readTempRules(tabId).then((rules) => sendResponse({ rules }));
     return true; // Keep channel open for async
   }
 
   if (message.type === 'SET_TEMP_RULE') {
     const tabId = sender.tab ? sender.tab.id : message.tabId;
-    if (!tabId) {
+    if (!tabId || !message.rule) {
       sendResponse({ success: false });
       return false;
     }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      tempTabRules[tabId] = message.rule;
-      chrome.storage.local.set({ tempTabRules }, () => {
-        // Notify tab to update
-        chrome.tabs.sendMessage(tabId, { type: 'REFRESH_RULES' }, () => {
-          if (chrome.runtime.lastError) {
-            // Tab might not have content script running or be closed
-          }
-        });
-        sendResponse({ success: true });
-      });
-    });
+    // A rule for the same address replaces the earlier one, all others stay.
+    writeTempRules(tabId, (rules) => {
+      const key = TabMasterRules.scopeKey(message.rule);
+      return [...rules.filter((r) => TabMasterRules.scopeKey(r) !== key), message.rule];
+    }).then(() => sendResponse({ success: true }));
     return true; // Keep channel open for async
   }
 
+  // Removes the temporary rules with the given keys, or every temporary rule of the tab without any.
   if (message.type === 'CLEAR_TEMP_RULE') {
     const tabId = sender.tab ? sender.tab.id : message.tabId;
     if (!tabId) {
       sendResponse({ success: false });
       return false;
     }
-    chrome.storage.local.get(['tempTabRules'], (result) => {
-      const tempTabRules = result.tempTabRules || {};
-      if (tempTabRules[tabId]) {
-        delete tempTabRules[tabId];
-        chrome.storage.local.set({ tempTabRules }, () => {
-          chrome.tabs.sendMessage(tabId, { type: 'REFRESH_RULES' }, () => {
-            if (chrome.runtime.lastError) {}
-          });
-          sendResponse({ success: true });
-        });
-      } else {
-        sendResponse({ success: true });
-      }
+    writeTempRules(tabId, (rules) => (
+      message.keys ? rules.filter((r) => !message.keys.includes(TabMasterRules.scopeKey(r))) : []
+    )).then(() => sendResponse({ success: true }));
+    return true; // Keep channel open for async
+  }
+
+  if (message.type === 'GET_SHORTCUT') {
+    chrome.commands.getAll((commands) => {
+      const command = (commands || []).find((c) => c.name === CUSTOMIZER_COMMAND);
+      sendResponse({ shortcut: command && command.shortcut ? command.shortcut : '' });
     });
     return true; // Keep channel open for async
   }
+
+  if (message.type === 'OPEN_SHORTCUT_SETTINGS') {
+    openShortcutSettings();
+    sendResponse({ success: true });
+    return false;
+  }
+});
+
+const CUSTOMIZER_COMMAND = 'open-customizer';
+
+async function readTempRules(tabId) {
+  const { tempTabRules } = await chrome.storage.local.get(['tempTabRules']);
+  return TabMasterRules.tempRulesOf((tempTabRules || {})[tabId]);
+}
+
+// Applies `change` to the temporary rules of a tab, saves them and tells the tab to look again.
+async function writeTempRules(tabId, change) {
+  const { tempTabRules } = await chrome.storage.local.get(['tempTabRules']);
+  const all = tempTabRules || {};
+  const next = change(TabMasterRules.tempRulesOf(all[tabId]));
+  if (next.length) all[tabId] = next;
+  else delete all[tabId];
+  await chrome.storage.local.set({ tempTabRules: all });
+  chrome.tabs.sendMessage(tabId, { type: 'REFRESH_RULES' }, () => {
+    // The tab may be closed or have no content script (for example a browser page).
+    void chrome.runtime.lastError;
+  });
+}
+
+// The browser's own page where extension shortcuts are assigned. Extensions cannot set them directly.
+function openShortcutSettings() {
+  const scheme = /\bEdg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+  chrome.tabs.create({ url: scheme + '://extensions/shortcuts' });
+}
+
+// Keyboard shortcut: open the customize window on the current tab.
+chrome.commands.onCommand.addListener(async (command, activeTab) => {
+  if (command !== CUSTOMIZER_COMMAND) return;
+  if (!(await readEnabled())) return;
+  const tab = activeTab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+  if (!tab || !tab.id) return;
+  chrome.tabs.sendMessage(tab.id, {
+    type: 'OPEN_CUSTOMIZER_MODAL',
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title
+  }, () => {
+    // Browser pages and the web store do not run content scripts.
+    void chrome.runtime.lastError;
+  });
 });
 
 // Clean up temporary rules when tabs are closed

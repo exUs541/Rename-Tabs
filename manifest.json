@@ -21,13 +21,21 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["lib/rules.js", "lib/images.js", "content.js"],
       "run_at": "document_start"
     }
   ],
   "action": {
     "default_popup": "popup/popup.html",
     "default_title": "Open Tab Customizer Settings"
+  },
+  "commands": {
+    "open-customizer": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Rename this tab / change its icon"
+    }
   },
   "options_page": "options/options.html",
   "background": {

@@ -21,7 +21,9 @@
 - **Flexible URL rules**: match addresses that start with, end with, contain, do not contain or exactly equal your text. Matching ignores upper and lower case.
 - **One-click suggestions**: the popup offers ready-made matches for the current page, such as the whole site or its first folder.
 - **Works on modern web apps**: your title and icon stay in place when a site changes its own title or navigates without a reload.
-- **Right-click menu**: customize the current tab for this tab only, for the exact page or for the whole website.
+- **Right-click menu and shortcut**: open the customize window from the tab or page menu, or with a keyboard shortcut (default `Alt+Shift+R`, change it under `chrome://extensions/shortcuts` or in the Settings page).
+- **Editable address scope**: the customize window shows the page address and lets you shorten or edit it, for example `website.com/module1` for everything below that section, or the full address for one page. Choose whether the rule lasts until the tab is closed or stays for good. When several rules match, the most specific address wins.
+- **Recent images**: pick a custom icon from your last 7 images (the last 14 are kept). Hide the list or clear the history at any time.
 - **Delete in one click**: remove the rule of the current page right in the popup, with Undo.
 - **On/off button**: switch TabMaster off to get the original titles and icons back.
 - **Rules dashboard**: see, edit and delete all your rules in one place.
@@ -76,8 +78,10 @@ The extension runs straight from this folder, there is no build step.
 | Path | Purpose |
 |---|---|
 | `manifest.json` | extension manifest (Manifest V3) |
-| `background.js` | service worker: context menu, rule refresh |
-| `content.js` | applies titles and icons on the page |
+| `background.js` | service worker: context menu, keyboard shortcut, temporary rules, rule refresh |
+| `content.js` | applies titles and icons on the page, draws the customize window |
+| `lib/` | code shared by the pages: rule matching (`rules.js`) and image history (`images.js`) |
+| `tests/` | unit tests for the rule matching, run with `node --test tests/*.test.mjs` |
 | `popup/` | quick-rule popup |
 | `options/` | rules dashboard |
 | `icons/` | extension icons |

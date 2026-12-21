@@ -166,52 +166,26 @@ function applyRule(rule) {
   }
 }
 
+
+// Which rule applies to this page: temporary rules of this tab and saved rules compete, the most
+// specific address wins (see lib/rules.js). Calls back with { rule, temporary } or null.
+function findAppliedRule(callback) {
+  chrome.runtime.sendMessage({ type: 'GET_TAB_RULE' }, (response) => {
+    const tempRules = chrome.runtime.lastError || !response ? [] : response.rules || [];
+    chrome.storage.local.get(['rules'], (result) => {
+      callback(TabMasterRules.pickRule(tempRules, result.rules || [], window.location.href), tempRules, result.rules || []);
+    });
+  });
+}
+
 function checkRules() {
   if (!extensionEnabled) {
     resetToOriginal();
     return;
   }
-  chrome.runtime.sendMessage({ type: 'GET_TAB_RULE' }, (response) => {
-    if (chrome.runtime.lastError) {
-      checkPermanentRules();
-      return;
-    }
-    if (response && response.rule) {
-      applyRule(response.rule);
-    } else {
-      checkPermanentRules();
-    }
-  });
-}
-
-function checkPermanentRules() {
-  chrome.storage.local.get(['rules'], (result) => {
-    const rules = result.rules || [];
-    let matched = false;
-
-    for (const rule of rules) {
-      let isMatch = false;
-      const lowerUrl = window.location.href.toLowerCase();
-      const lowerCondition = rule.conditionValue.toLowerCase();
-
-      switch (rule.conditionType) {
-        case 'startsWith': isMatch = lowerUrl.startsWith(lowerCondition); break;
-        case 'endsWith': isMatch = lowerUrl.endsWith(lowerCondition); break;
-        case 'contains': isMatch = lowerUrl.includes(lowerCondition); break;
-        case 'notContains': isMatch = !lowerUrl.includes(lowerCondition); break;
-        case 'exact': isMatch = lowerUrl === lowerCondition; break;
-      }
-
-      if (isMatch) {
-        applyRule(rule);
-        matched = true;
-        break;
-      }
-    }
-
-    if (!matched) {
-      resetToOriginal();
-    }
+  findAppliedRule((applied) => {
+    if (applied) applyRule(applied.rule);
+    else resetToOriginal();
   });
 }
 
@@ -238,7 +212,7 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
   }
 });
 
-// Receive message triggers from background context menu
+// Receive message triggers from the background (context menu, keyboard shortcut)
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'OPEN_CUSTOMIZER_MODAL') {
     if (!extensionEnabled) {
@@ -253,69 +227,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-// modal rendering and customizer logic
+// ── Customize window ──────────────────────────────────────────────────────────
+
 function showCustomizerModal(currentTitle, currentUrl) {
-  chrome.runtime.sendMessage({ type: 'GET_TAB_RULE' }, (tempResponse) => {
-    const tempRule = tempResponse ? tempResponse.rule : null;
-    
-    chrome.storage.local.get(['rules'], (result) => {
-      const rules = result.rules || [];
-      let matchedRule = null;
-      let matchedScope = 'temporary'; 
-      
-      if (tempRule) {
-        matchedRule = tempRule;
-        matchedScope = 'temporary';
-      } else {
-        for (const rule of rules) {
-          let isMatch = false;
-          const lowerUrl = window.location.href.toLowerCase();
-          const lowerCondition = rule.conditionValue.toLowerCase();
-
-          switch (rule.conditionType) {
-            case 'startsWith': isMatch = lowerUrl.startsWith(lowerCondition); break;
-            case 'endsWith': isMatch = lowerUrl.endsWith(lowerCondition); break;
-            case 'contains': isMatch = lowerUrl.includes(lowerCondition); break;
-            case 'notContains': isMatch = !lowerUrl.includes(lowerCondition); break;
-            case 'exact': isMatch = lowerUrl === lowerCondition; break;
-          }
-
-          if (isMatch) {
-            matchedRule = rule;
-            matchedScope = (rule.conditionType === 'exact') ? 'exact' : 'domain';
-            break;
-          }
-        }
-      }
-      
-      drawModal(matchedRule, matchedScope, currentTitle || document.title, currentUrl || window.location.href);
+  findAppliedRule((applied, tempRules, rules) => {
+    drawModal({
+      applied,
+      tempRules,
+      rules,
+      pageUrl: currentUrl || window.location.href
     });
   });
 }
 
-function drawModal(matchedRule, matchedScope, currentTitle, currentUrl) {
-  let root = document.getElementById('tab-master-customizer-root');
-  if (root) {
-    root.remove();
-  }
-  
-  root = document.createElement('div');
-  root.id = 'tab-master-customizer-root';
-  root.style.position = 'fixed';
-  root.style.top = '0';
-  root.style.left = '0';
-  root.style.width = '100vw';
-  root.style.height = '100vh';
-  root.style.zIndex = '999999999';
-  root.style.display = 'flex';
-  root.style.alignItems = 'center';
-  root.style.justifyContent = 'center';
-  document.documentElement.appendChild(root);
-  
-  const shadow = root.attachShadow({ mode: 'open' });
-  
-  const style = document.createElement('style');
-  style.textContent = `
+// Where the window starts: the address and duration of the rule that applies to this tab, or a
+// rule for the whole tab when nothing applies yet.
+function initialScope(applied, pageUrl) {
+  const address = TabMasterRules.pageAddress(pageUrl);
+  if (!applied) return { duration: 'temporary', mode: 'tab', address };
+  const duration = applied.temporary ? 'temporary' : 'permanent';
+  if (applied.rule.conditionType === TabMasterRules.TAB) return { duration, mode: 'tab', address };
+  const scope = TabMasterRules.toAddressScope(applied.rule);
+  // Rules this window cannot express (ends with, does not contain, ...) only lend their title and icon.
+  return scope ? { duration, mode: scope.mode, address: scope.address } : { duration, mode: 'below', address };
+}
+
+const MODAL_ICONS = {
+  keyboard: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
+  eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.4 10.4 0 0 1 12 5c7 0 11 7 11 7a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>',
+  trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>'
+};
+
+const MODAL_CSS = `
     :host {
       all: initial;
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -663,257 +607,577 @@ function drawModal(matchedRule, matchedScope, currentTitle, currentUrl) {
         transform: translateY(0);
       }
     }
-  `;
-  shadow.appendChild(style);
   
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      color: #a0aec0;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #edf2f7;
+    }
+
+    .icon-btn:focus-visible,
+    .tab-btn:focus-visible,
+    .chip:focus-visible,
+    .history-item:focus-visible,
+    .btn:focus-visible,
+    .btn-close:focus-visible {
+      outline: 2px solid #6366f1;
+      outline-offset: 2px;
+    }
+
+    .form-group > .field-caption {
+      display: block;
+      font-size: 12px;
+      color: #a0aec0;
+      margin: 12px 0 8px;
+    }
+
+    .address-input.dim {
+      opacity: 0.55;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .chip {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #cbd5e0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .chip:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .chip.selected {
+      background: rgba(99, 102, 241, 0.15);
+      border-color: rgba(99, 102, 241, 0.4);
+      color: #edf2f7;
+    }
+
+    .tab-type-selector.spaced {
+      margin: 12px 0 0;
+    }
+
+    .scope-hint {
+      margin: 10px 0 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #a0aec0;
+    }
+
+    .scope-hint.warn {
+      color: #f6ad55;
+    }
+
+    .history {
+      margin-top: 14px;
+    }
+
+    .history-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .history-title {
+      font-size: 12px;
+      color: #a0aec0;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .history-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 8px;
+    }
+
+    .history-item {
+      aspect-ratio: 1;
+      padding: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .history-item:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .history-item.selected {
+      background: rgba(99, 102, 241, 0.15);
+      border-color: rgba(99, 102, 241, 0.5);
+    }
+
+    .history-item img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .history-empty {
+      margin: 0;
+      font-size: 12px;
+      color: #718096;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  `;
+
+function drawModal({ applied, tempRules, rules, pageUrl }) {
+  let root = document.getElementById('tab-master-customizer-root');
+  if (root) {
+    root.remove();
+  }
+
+  root = document.createElement('div');
+  root.id = 'tab-master-customizer-root';
+  root.style.position = 'fixed';
+  root.style.top = '0';
+  root.style.left = '0';
+  root.style.width = '100vw';
+  root.style.height = '100vh';
+  root.style.zIndex = '999999999';
+  root.style.display = 'flex';
+  root.style.alignItems = 'center';
+  root.style.justifyContent = 'center';
+  document.documentElement.appendChild(root);
+
+  const shadow = root.attachShadow({ mode: 'open' });
+
+  const style = document.createElement('style');
+  style.textContent = MODAL_CSS;
+  shadow.appendChild(style);
+
   const container = document.createElement('div');
   container.className = 'overlay';
-  
-  const prefilledTitle = matchedRule ? (matchedRule.actionTitle || '') : '';
+
+  const matchedRule = applied ? applied.rule : null;
   const prefilledIconType = matchedRule ? (matchedRule.actionIconType || 'emoji') : 'emoji';
   const prefilledIconValue = matchedRule ? (matchedRule.actionIconValue || '') : '';
-  
-  let hostname = '';
-  try {
-    hostname = new URL(currentUrl).hostname;
-  } catch (e) {
-    hostname = window.location.hostname;
-  }
-  
+  const scope = initialScope(applied, pageUrl);
+  const levels = TabMasterRules.addressLevels(pageUrl);
+  const fullAddress = TabMasterRules.pageAddress(pageUrl);
+
+  // Only fixed text goes into the markup; everything that comes from a rule or the page is set below.
   container.innerHTML = `
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
       <div class="modal-header">
-        <h2>Customize tab 🚀</h2>
-        <button class="btn-close" id="closeBtn" aria-label="Close">&times;</button>
+        <h2 id="modalHeading">Customize tab</h2>
+        <div class="header-actions">
+          <button class="icon-btn" id="shortcutBtn" type="button" title="Set a keyboard shortcut" aria-label="Set a keyboard shortcut">${MODAL_ICONS.keyboard}</button>
+          <button class="btn-close" id="closeBtn" type="button" aria-label="Close">&times;</button>
+        </div>
       </div>
-      
+
       <div class="modal-body">
         <div class="form-group">
-          <label>Tab name</label>
-          <input type="text" id="tabTitleInput" placeholder="Enter a tab name..." value="${prefilledTitle}">
+          <label for="tabTitleInput">Tab name</label>
+          <input type="text" id="tabTitleInput" placeholder="Enter a tab name...">
         </div>
-        
+
         <div class="form-group">
           <label>Tab icon</label>
           <div class="tab-type-selector">
-            <button class="tab-btn ${prefilledIconType === 'emoji' ? 'active' : ''}" id="emojiTabBtn">Emoji</button>
-            <button class="tab-btn ${prefilledIconType === 'image' ? 'active' : ''}" id="imageTabBtn">Custom image</button>
+            <button class="tab-btn" id="emojiTabBtn" type="button">Emoji</button>
+            <button class="tab-btn" id="imageTabBtn" type="button">Custom image</button>
           </div>
-          
-          <!-- Emoji Section -->
-          <div id="emojiSection" class="section-content ${prefilledIconType === 'emoji' ? '' : 'hidden'}">
+
+          <div id="emojiSection" class="section-content">
             <div class="emoji-picker-container">
-              <input type="text" id="emojiInput" placeholder="Enter an emoji, e.g. 🔥" value="${prefilledIconType === 'emoji' ? prefilledIconValue : ''}" maxlength="5">
-              <div class="quick-emojis">
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '🚀' ? 'selected' : ''}">🚀</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '🔥' ? 'selected' : ''}">🔥</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '💻' ? 'selected' : ''}">💻</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '📊' ? 'selected' : ''}">📊</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '📝' ? 'selected' : ''}">📝</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '🛠️' ? 'selected' : ''}">🛠️</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '💡' ? 'selected' : ''}">💡</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '🔒' ? 'selected' : ''}">🔒</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '🎨' ? 'selected' : ''}">🎨</span>
-                <span class="quick-emoji ${prefilledIconType === 'emoji' && prefilledIconValue === '💬' ? 'selected' : ''}">💬</span>
-              </div>
+              <input type="text" id="emojiInput" placeholder="Enter an emoji, e.g. 🔥" maxlength="5" aria-label="Emoji">
+              <div class="quick-emojis" id="quickEmojis"></div>
             </div>
           </div>
-          
-          <!-- Custom Image Section -->
-          <div id="imageSection" class="section-content ${prefilledIconType === 'image' ? '' : 'hidden'}">
+
+          <div id="imageSection" class="section-content">
             <div class="file-picker-container">
-              <input type="file" id="imageFileInput" accept="image/png, image/jpeg, image/x-icon, image/svg+xml">
-              <div id="modalImagePreview" class="image-preview">
-                ${prefilledIconType === 'image' && prefilledIconValue ? `<img src="${prefilledIconValue}" style="width:100%; height:100%; object-fit:contain;">` : '<span class="preview-placeholder">No image</span>'}
+              <input type="file" id="imageFileInput" accept="image/png, image/jpeg, image/x-icon, image/svg+xml" aria-label="Icon image">
+              <div id="modalImagePreview" class="image-preview"></div>
+            </div>
+            <div class="history" id="history">
+              <div class="history-head">
+                <span class="history-title">Recent images</span>
+                <span class="header-actions">
+                  <button class="icon-btn" id="historyToggleBtn" type="button"></button>
+                  <button class="icon-btn" id="historyClearBtn" type="button" title="Clear image history" aria-label="Clear image history">${MODAL_ICONS.trash}</button>
+                </span>
               </div>
+              <div class="history-grid" id="historyGrid"></div>
+              <p class="history-empty hidden" id="historyEmpty">Images you use for a tab show up here.</p>
             </div>
           </div>
         </div>
-        
+
         <div class="form-group">
-          <label>Apply to</label>
-          <div class="rule-options">
-            <label class="radio-label">
-              <input type="radio" name="ruleScope" value="temporary" ${matchedScope === 'temporary' ? 'checked' : ''}>
-              <div class="radio-custom-content">
-                <strong>This tab only (temporary)</strong>
-                <span>Removed when the tab is closed</span>
-              </div>
-            </label>
-            <label class="radio-label">
-              <input type="radio" name="ruleScope" value="exact" ${matchedScope === 'exact' ? 'checked' : ''}>
-              <div class="radio-custom-content">
-                <strong>This exact page (permanent)</strong>
-                <span>Always applies to this exact address</span>
-              </div>
-            </label>
-            <label class="radio-label">
-              <input type="radio" name="ruleScope" value="domain" ${matchedScope === 'domain' ? 'checked' : ''}>
-              <div class="radio-custom-content">
-                <strong>The whole website (permanent)</strong>
-                <span>Applies to all pages of ${hostname}</span>
-              </div>
-            </label>
+          <label for="addressInput">Apply to</label>
+          <input type="text" id="addressInput" class="address-input" placeholder="e.g. website.com/section" spellcheck="false" autocomplete="off">
+          <div class="chips" id="addressChips" role="group" aria-label="Shorten the address"></div>
+          <div class="tab-type-selector spaced" id="modeSelector" role="group" aria-label="Which addresses the rule covers">
+            <button class="tab-btn" type="button" data-mode="below">Page and below</button>
+            <button class="tab-btn" type="button" data-mode="exact">This page only</button>
+            <button class="tab-btn" type="button" data-mode="tab">Whole tab</button>
           </div>
+          <p class="scope-hint" id="modeHint"></p>
+
+          <span class="field-caption">Keep the rule</span>
+          <div class="tab-type-selector" id="durationSelector" role="group" aria-label="How long the rule is kept">
+            <button class="tab-btn" type="button" data-duration="temporary">Until this tab is closed</button>
+            <button class="tab-btn" type="button" data-duration="permanent">Permanently</button>
+          </div>
+          <p class="scope-hint" id="statusHint" role="status"></p>
         </div>
       </div>
-      
+
       <div class="modal-footer">
-        <button class="btn btn-secondary" id="resetBtn">Reset</button>
+        <button class="btn btn-secondary" id="resetBtn" type="button" title="Remove the rule that applies to this tab">Reset</button>
         <div style="display: flex; gap: 10px;">
-          <button class="btn btn-muted" id="cancelBtn">Cancel</button>
-          <button class="btn btn-primary" id="saveBtn">Save</button>
+          <button class="btn btn-muted" id="cancelBtn" type="button">Cancel</button>
+          <button class="btn btn-primary" id="saveBtn" type="button">Save</button>
         </div>
       </div>
     </div>
   `;
   shadow.appendChild(container);
-  
-  const closeBtn = shadow.getElementById('closeBtn');
-  const cancelBtn = shadow.getElementById('cancelBtn');
-  const resetBtn = shadow.getElementById('resetBtn');
-  const saveBtn = shadow.getElementById('saveBtn');
+
+  const $ = (id) => shadow.getElementById(id);
+  const titleInput = $('tabTitleInput');
+  const emojiTabBtn = $('emojiTabBtn');
+  const imageTabBtn = $('imageTabBtn');
+  const emojiSection = $('emojiSection');
+  const imageSection = $('imageSection');
+  const emojiInput = $('emojiInput');
+  const imageFileInput = $('imageFileInput');
+  const imagePreview = $('modalImagePreview');
+  const addressInput = $('addressInput');
+  const addressChips = $('addressChips');
+  const modeHint = $('modeHint');
+  const statusHint = $('statusHint');
   const overlay = shadow.querySelector('.overlay');
-  
-  const emojiTabBtn = shadow.getElementById('emojiTabBtn');
-  const imageTabBtn = shadow.getElementById('imageTabBtn');
-  const emojiSection = shadow.getElementById('emojiSection');
-  const imageSection = shadow.getElementById('imageSection');
-  
-  const emojiInput = shadow.getElementById('emojiInput');
-  const imageFileInput = shadow.getElementById('imageFileInput');
-  const imagePreview = shadow.getElementById('modalImagePreview');
-  
+
+  titleInput.value = matchedRule ? (matchedRule.actionTitle || '') : '';
+  emojiInput.value = prefilledIconType === 'emoji' ? prefilledIconValue : '';
+  addressInput.value = scope.address;
+
   let uploadedImageDataUrl = prefilledIconType === 'image' ? prefilledIconValue : '';
-  
+  let mode = scope.mode;
+  let duration = scope.duration;
+  let iconType = prefilledIconType === 'image' ? 'image' : 'emoji';
+
   function cleanupModal() {
+    document.removeEventListener('keydown', onEscape, true);
     root.remove();
   }
-  
-  closeBtn.addEventListener('click', cleanupModal);
-  cancelBtn.addEventListener('click', cleanupModal);
+
+  function onEscape(e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      cleanupModal();
+    }
+  }
+  document.addEventListener('keydown', onEscape, true);
+
+  // Keys typed in the window must not reach the keyboard shortcuts of the page behind it.
+  ['keydown', 'keypress', 'keyup'].forEach((type) => container.addEventListener(type, (e) => e.stopPropagation()));
+
+  // ---- keyboard shortcut button
+  const shortcutBtn = $('shortcutBtn');
+  chrome.runtime.sendMessage({ type: 'GET_SHORTCUT' }, (response) => {
+    if (chrome.runtime.lastError) return;
+    const label = response && response.shortcut
+      ? `Keyboard shortcut: ${response.shortcut}. Click to change it.`
+      : 'No keyboard shortcut set. Click to choose one.';
+    shortcutBtn.title = label;
+    shortcutBtn.setAttribute('aria-label', label);
+  });
+  shortcutBtn.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ type: 'OPEN_SHORTCUT_SETTINGS' }, () => void chrome.runtime.lastError);
+  });
+
+  $('closeBtn').addEventListener('click', cleanupModal);
+  $('cancelBtn').addEventListener('click', cleanupModal);
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) {
       cleanupModal();
     }
   });
-  
-  emojiTabBtn.addEventListener('click', () => {
-    emojiTabBtn.classList.add('active');
-    imageTabBtn.classList.remove('active');
-    emojiSection.classList.remove('hidden');
-    imageSection.classList.add('hidden');
+
+  // ---- icon: emoji or image
+  const QUICK_EMOJIS = ['🚀', '🔥', '💻', '📊', '📝', '🛠️', '💡', '🔒', '🎨', '💬'];
+  const quickEmojis = $('quickEmojis');
+  QUICK_EMOJIS.forEach((emoji) => {
+    const elem = document.createElement('span');
+    elem.className = 'quick-emoji';
+    elem.textContent = emoji;
+    elem.addEventListener('click', () => {
+      emojiInput.value = emoji;
+      syncQuickEmojis();
+    });
+    quickEmojis.appendChild(elem);
+  });
+  function syncQuickEmojis() {
+    quickEmojis.querySelectorAll('.quick-emoji').forEach((elem) => {
+      elem.classList.toggle('selected', elem.textContent === emojiInput.value);
+    });
+  }
+  emojiInput.addEventListener('input', syncQuickEmojis);
+  syncQuickEmojis();
+
+  function renderIconTabs() {
+    const emoji = iconType === 'emoji';
+    emojiTabBtn.classList.toggle('active', emoji);
+    imageTabBtn.classList.toggle('active', !emoji);
+    emojiSection.classList.toggle('hidden', !emoji);
+    imageSection.classList.toggle('hidden', emoji);
+  }
+  emojiTabBtn.addEventListener('click', () => { iconType = 'emoji'; renderIconTabs(); });
+  imageTabBtn.addEventListener('click', () => { iconType = 'image'; renderIconTabs(); });
+  renderIconTabs();
+
+  function renderImagePreview() {
+    imagePreview.textContent = '';
+    if (uploadedImageDataUrl) {
+      const img = document.createElement('img');
+      img.src = uploadedImageDataUrl;
+      img.alt = 'Selected icon';
+      imagePreview.appendChild(img);
+    } else {
+      const placeholder = document.createElement('span');
+      placeholder.className = 'preview-placeholder';
+      placeholder.textContent = 'No image';
+      imagePreview.appendChild(placeholder);
+    }
+  }
+  renderImagePreview();
+
+  imageFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      uploadedImageDataUrl = await TabMasterImages.downscale(await TabMasterImages.readFile(file));
+    } catch (err) {
+      console.warn('TabMaster: could not use this image.', err);
+      uploadedImageDataUrl = '';
+    }
+    renderImagePreview();
+    renderHistory();
   });
 
-  imageTabBtn.addEventListener('click', () => {
-    imageTabBtn.classList.add('active');
-    emojiTabBtn.classList.remove('active');
-    imageSection.classList.remove('hidden');
-    emojiSection.classList.add('hidden');
+  // ---- recent images
+  const historyToggleBtn = $('historyToggleBtn');
+  const historyClearBtn = $('historyClearBtn');
+  const historyGrid = $('historyGrid');
+  const historyEmpty = $('historyEmpty');
+
+  async function renderHistory() {
+    const { shown, hidden } = await TabMasterImages.loadHistory();
+    const toggleLabel = hidden ? 'Show recent images' : 'Hide recent images';
+    historyToggleBtn.innerHTML = hidden ? MODAL_ICONS.eyeOff : MODAL_ICONS.eye;
+    historyToggleBtn.title = toggleLabel;
+    historyToggleBtn.setAttribute('aria-label', toggleLabel);
+    historyToggleBtn.setAttribute('aria-pressed', String(!hidden));
+    historyClearBtn.classList.toggle('hidden', hidden || shown.length === 0);
+    historyGrid.classList.toggle('hidden', hidden || shown.length === 0);
+    historyEmpty.classList.toggle('hidden', hidden || shown.length > 0);
+
+    historyGrid.textContent = '';
+    shown.forEach((dataUrl, index) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'history-item' + (dataUrl === uploadedImageDataUrl ? ' selected' : '');
+      item.title = 'Use this image';
+      item.setAttribute('aria-label', `Use recent image ${index + 1}`);
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = '';
+      item.appendChild(img);
+      item.addEventListener('click', () => {
+        uploadedImageDataUrl = dataUrl;
+        renderImagePreview();
+        renderHistory();
+      });
+      historyGrid.appendChild(item);
+    });
+  }
+  historyToggleBtn.addEventListener('click', async () => {
+    const { hidden } = await TabMasterImages.loadHistory();
+    await TabMasterImages.setHistoryHidden(!hidden);
+    renderHistory();
   });
-  
-  shadow.querySelectorAll('.quick-emoji').forEach(elem => {
-    elem.addEventListener('click', () => {
-      shadow.querySelectorAll('.quick-emoji').forEach(e => e.classList.remove('selected'));
-      elem.classList.add('selected');
-      emojiInput.value = elem.textContent;
+  historyClearBtn.addEventListener('click', async () => {
+    await TabMasterImages.clearHistory();
+    renderHistory();
+  });
+  renderHistory();
+
+  // ---- apply to: address, coverage and duration
+  levels.forEach((level, index) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = level.label;
+    chip.title = level.value;
+    chip.dataset.value = level.value;
+    // The longest chip is the page itself, every shorter one stands for a section above it.
+    chip.addEventListener('click', () => {
+      addressInput.value = level.value;
+      mode = index === levels.length - 1 ? 'exact' : 'below';
+      renderScope();
+    });
+    addressChips.appendChild(chip);
+  });
+  addressChips.classList.toggle('hidden', levels.length < 2);
+
+  const MODE_HINTS = {
+    below: 'Applies to this address and every page below it, for example all pages of a section.',
+    exact: 'Applies to this exact address only, not to pages below it.',
+    tab: 'Applies to every page you open in this tab, whatever its address.'
+  };
+
+  function currentCondition() {
+    return mode === 'tab'
+      ? { conditionType: TabMasterRules.TAB, conditionValue: '' }
+      : TabMasterRules.ruleFromScope(mode, addressInput.value);
+  }
+
+  function renderScope() {
+    shadow.querySelectorAll('[data-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
+    shadow.querySelectorAll('[data-duration]').forEach((btn) => btn.classList.toggle('active', btn.dataset.duration === duration));
+    addressInput.classList.toggle('dim', mode === 'tab');
+    const typed = TabMasterRules.normalizeAddress(addressInput.value);
+    addressChips.querySelectorAll('.chip').forEach((chip) => chip.classList.toggle('selected', chip.dataset.value === typed));
+    modeHint.textContent = MODE_HINTS[mode];
+
+    const condition = currentCondition();
+    let message;
+    let warn = false;
+    if (mode !== 'tab' && !condition.conditionValue) {
+      message = 'Enter the address this rule should apply to.';
+      warn = true;
+    } else if (mode !== 'tab' && !TabMasterRules.matches(condition, window.location.href)) {
+      message = 'This address does not match the page you are on, so the rule will not apply here.';
+      warn = true;
+    } else {
+      const existing = (duration === 'temporary' ? tempRules : rules)
+        .some((rule) => TabMasterRules.scopeKey(rule) === TabMasterRules.scopeKey(condition));
+      message = (existing ? 'Updates the existing rule for this address.' : 'Adds a new rule. Your other rules stay as they are.')
+        + ' If several rules match a page, the most specific address wins.';
+    }
+    statusHint.textContent = message;
+    statusHint.classList.toggle('warn', warn);
+  }
+
+  shadow.querySelectorAll('[data-mode]').forEach((btn) => btn.addEventListener('click', () => {
+    mode = btn.dataset.mode;
+    if (mode === 'tab') duration = 'temporary'; // a rule for every page cannot be permanent
+    renderScope();
+  }));
+  shadow.querySelectorAll('[data-duration]').forEach((btn) => btn.addEventListener('click', () => {
+    duration = btn.dataset.duration;
+    if (duration === 'permanent' && mode === 'tab') mode = 'below';
+    renderScope();
+  }));
+  addressInput.addEventListener('input', () => {
+    if (mode === 'tab') mode = 'below';
+    renderScope();
+  });
+  renderScope();
+
+  // ---- reset and save
+  $('resetBtn').addEventListener('click', () => {
+    if (!applied) {
+      cleanupModal();
+      return;
+    }
+    if (applied.temporary) {
+      chrome.runtime.sendMessage({ type: 'CLEAR_TEMP_RULE', keys: [TabMasterRules.scopeKey(applied.rule)] }, cleanupModal);
+      return;
+    }
+    chrome.storage.local.get(['rules'], (result) => {
+      const remaining = (result.rules || []).filter((r) => r.id !== applied.rule.id);
+      chrome.storage.local.set({ rules: remaining }, cleanupModal);
     });
   });
-  
-  emojiInput.addEventListener('input', () => {
-    shadow.querySelectorAll('.quick-emoji').forEach(e => e.classList.remove('selected'));
-  });
-  
-  imageFileInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        uploadedImageDataUrl = event.target.result;
-        imagePreview.innerHTML = `<img src="${uploadedImageDataUrl}" style="width:100%; height:100%; object-fit:contain;">`;
-      };
-      reader.readAsDataURL(file);
+
+  function saveRule() {
+    const condition = currentCondition();
+    if (mode !== 'tab' && !condition.conditionValue) {
+      addressInput.focus();
+      return;
     }
-  });
-  
-  resetBtn.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'CLEAR_TEMP_RULE' }, (res) => {
-      if (matchedScope === 'exact' && matchedRule && matchedRule.id) {
-        chrome.storage.local.get(['rules'], (resRules) => {
-          const updatedRules = (resRules.rules || []).filter(r => r.id !== matchedRule.id);
-          chrome.storage.local.set({ rules: updatedRules }, () => {
-            cleanupModal();
-          });
-        });
-      } else {
-        cleanupModal();
-      }
+
+    const isImage = iconType === 'image';
+    const rule = {
+      ...condition,
+      actionTitle: titleInput.value.trim(),
+      actionIconType: isImage ? 'image' : 'emoji',
+      actionIconValue: isImage ? uploadedImageDataUrl : emojiInput.value.trim()
+    };
+    if (isImage && rule.actionIconValue) TabMasterImages.addToHistory(rule.actionIconValue);
+
+    if (duration === 'temporary') {
+      chrome.runtime.sendMessage({ type: 'SET_TEMP_RULE', rule }, cleanupModal);
+      return;
+    }
+
+    chrome.storage.local.get(['rules'], (result) => {
+      const key = TabMasterRules.scopeKey(rule);
+      const current = result.rules || [];
+      const index = current.findIndex((r) => TabMasterRules.scopeKey(r) === key);
+      // A rule for the same address is updated in place, a new address adds another rule.
+      const next = current.filter((r, i) => i === index || TabMasterRules.scopeKey(r) !== key);
+      if (index >= 0) next[next.indexOf(current[index])] = { ...rule, id: current[index].id };
+      else next.unshift({ ...rule, id: 'rule_' + Date.now() + '_' + Math.random().toString(36).slice(2, 11) });
+
+      chrome.storage.local.set({ rules: next }, () => {
+        // A temporary rule for the same address or the whole tab would hide what was just saved.
+        chrome.runtime.sendMessage({ type: 'CLEAR_TEMP_RULE', keys: [key, TabMasterRules.TAB] }, cleanupModal);
+      });
     });
+  }
+  $('saveBtn').addEventListener('click', saveRule);
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveRule();
   });
-  
-  saveBtn.addEventListener('click', () => {
-    const newTitle = shadow.getElementById('tabTitleInput').value.trim();
-    
-    const isEmojiActive = emojiTabBtn.classList.contains('active');
-    let iconType = 'emoji';
-    let iconValue = '';
-    
-    if (isEmojiActive) {
-      iconType = 'emoji';
-      iconValue = emojiInput.value.trim();
-    } else {
-      iconType = 'image';
-      iconValue = uploadedImageDataUrl;
-    }
-    
-    const selectedScope = shadow.querySelector('input[name="ruleScope"]:checked').value;
-    
-    if (selectedScope === 'temporary') {
-      chrome.runtime.sendMessage({
-        type: 'SET_TEMP_RULE',
-        rule: {
-          actionTitle: newTitle,
-          actionIconType: iconType,
-          actionIconValue: iconValue
-        }
-      }, (res) => {
-        cleanupModal();
-      });
-    } else {
-      let conditionType = 'exact';
-      let conditionValue = window.location.href;
-      
-      if (selectedScope === 'domain') {
-        conditionType = 'contains';
-        conditionValue = hostname;
-      }
-      
-      chrome.storage.local.get(['rules'], (result) => {
-        let currentRules = result.rules || [];
-        
-        if (matchedRule && matchedRule.id && (matchedScope === selectedScope)) {
-          currentRules = currentRules.filter(r => r.id !== matchedRule.id);
-        } else {
-          currentRules = currentRules.filter(r => !(r.conditionType === conditionType && r.conditionValue.toLowerCase() === conditionValue.toLowerCase()));
-        }
-        
-        const newRule = {
-          id: 'rule_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-          conditionType: conditionType,
-          conditionValue: conditionValue,
-          actionTitle: newTitle,
-          actionIconType: iconType,
-          actionIconValue: iconValue
-        };
-        
-        currentRules.unshift(newRule);
-        
-        chrome.storage.local.set({ rules: currentRules }, () => {
-          chrome.runtime.sendMessage({ type: 'CLEAR_TEMP_RULE' }, () => {
-            cleanupModal();
-          });
-        });
-      });
-    }
-  });
+  titleInput.focus();
 }
