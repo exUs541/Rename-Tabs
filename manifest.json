@@ -21,7 +21,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/rules.js", "lib/images.js", "content.js"],
+      "js": ["lib/rules.js", "lib/icons.js", "content.js"],
       "run_at": "document_start"
     }
   ],
@@ -30,7 +30,7 @@
     "default_title": "Open Tab Customizer Settings"
   },
   "commands": {
-    "open-customizer": {
+    "_execute_action": {
       "suggested_key": {
         "default": "Alt+Shift+R"
       },

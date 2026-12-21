@@ -21,8 +21,9 @@
 - **Flexible URL rules**: match addresses that start with, end with, contain, do not contain or exactly equal your text. Matching ignores upper and lower case.
 - **One-click suggestions**: the popup offers ready-made matches for the current page, such as the whole site or its first folder.
 - **Works on modern web apps**: your title and icon stay in place when a site changes its own title or navigates without a reload.
-- **Right-click menu and shortcut**: open the customize window from the tab or page menu, or with a keyboard shortcut (default `Alt+Shift+R`, change it under `chrome://extensions/shortcuts` or in the Settings page).
-- **Editable address scope**: the customize window shows the page address and lets you shorten or edit it, for example `website.com/module1` for everything below that section, or the full address for one page. Choose whether the rule lasts until the tab is closed or stays for good. When several rules match, the most specific address wins.
+- **One window for everything**: the toolbar popup sets the tab name, the icon and where the rule applies. The right-click menu and the keyboard shortcut (default `Alt+Shift+R`, change it under `chrome://extensions/shortcuts` or with the keyboard button in the popup) open the same popup.
+- **Three kinds of icons**: an emoji, one of 36 built-in line icons in a color of your choice, or your own image (PNG, JPG, GIF, ICO or SVG). Browsers show a GIF as a still image: they do not animate tab icons.
+- **Editable address scope**: the popup shows the page address and lets you shorten or edit it, for example `website.com/module1` for everything below that section, or the full address for one page. Choose whether the rule lasts until the tab is closed or stays for good. When several rules match, the most specific address wins.
 - **Recent images**: pick a custom icon from your last 7 images (the last 14 are kept). Hide the list or clear the history at any time.
 - **Delete in one click**: remove the rule of the current page right in the popup, with Undo.
 - **On/off button**: switch TabMaster off to get the original titles and icons back.
@@ -45,7 +46,7 @@
 ## Getting started
 
 1. Click the TabMaster icon on any page. The address of the page is already filled in.
-2. Choose how it should match, type a new tab name and add an emoji. Use the dashboard if you prefer your own image.
+2. Type a new tab name, pick an emoji, a built-in icon or your own image, and choose where the rule applies.
 3. Click the save button (floppy disk). The tab updates instantly, no reload needed.
 4. To remove the rule again, click the trash button on that page.
 5. The list button opens the rules dashboard with all your rules.
@@ -78,11 +79,11 @@ The extension runs straight from this folder, there is no build step.
 | Path | Purpose |
 |---|---|
 | `manifest.json` | extension manifest (Manifest V3) |
-| `background.js` | service worker: context menu, keyboard shortcut, temporary rules, rule refresh |
-| `content.js` | applies titles and icons on the page, draws the customize window |
-| `lib/` | code shared by the pages: rule matching (`rules.js`) and image history (`images.js`) |
+| `background.js` | service worker: right-click menu, temporary rules of a tab, sync |
+| `content.js` | applies titles and icons on the page |
+| `lib/` | shared code: rule matching (`rules.js`), built-in icons (`icons.js`), image history (`images.js`) |
 | `tests/` | unit tests for the rule matching, run with `node --test tests/*.test.mjs` |
-| `popup/` | quick-rule popup |
+| `popup/` | the popup: name, icon and where a rule applies |
 | `options/` | rules dashboard |
 | `icons/` | extension icons |
 | `store-assets/` | store texts, screenshots, logo sources and their generator, see its [README](store-assets/README.md) |

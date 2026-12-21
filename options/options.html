@@ -63,7 +63,7 @@
         <div class="settings-card">
           <div class="setting-info">
             <h3>Keyboard shortcut</h3>
-            <p>Opens the rename and icon window on the current tab. Current shortcut: <kbd id="shortcutValue" class="kbd">Not set</kbd></p>
+            <p>Opens the Tab Master popup on the current tab. Current shortcut: <kbd id="shortcutValue" class="kbd">Not set</kbd></p>
           </div>
           <button id="shortcutBtn" class="btn-secondary">Change shortcut</button>
         </div>
@@ -140,6 +140,10 @@
                   Emoji
                 </label>
                 <label>
+                  <input type="radio" name="iconType" value="icon">
+                  Icons
+                </label>
+                <label>
                   <input type="radio" name="iconType" value="image">
                   Custom image
                 </label>
@@ -149,8 +153,10 @@
                 <input type="text" id="actionEmoji" placeholder="Enter an emoji, e.g. 🔥" maxlength="5" aria-label="Emoji">
               </div>
 
+              <div id="iconInputGroup" class="sub-input-group hidden"></div>
+
               <div id="imageInputGroup" class="sub-input-group hidden">
-                <input type="file" id="actionImage" accept="image/png, image/jpeg, image/x-icon, image/svg+xml" aria-label="Icon image">
+                <input type="file" id="actionImage" accept="image/png, image/jpeg, image/gif, image/x-icon, image/svg+xml" aria-label="Icon image">
                 <div id="imagePreview" class="image-preview">
                   <span class="preview-placeholder">No image selected</span>
                 </div>
@@ -169,6 +175,7 @@
 
   <script src="../lib/rules.js"></script>
   <script src="../lib/images.js"></script>
+  <script src="../lib/icons.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

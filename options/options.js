@@ -20,6 +20,10 @@ document.addEventListener('DOMContentLoaded', () => {
   
   const radioIconEmoji = document.querySelector('input[name="iconType"][value="emoji"]');
   const radioIconImage = document.querySelector('input[name="iconType"][value="image"]');
+  const radioIconIcon = document.querySelector('input[name="iconType"][value="icon"]');
+  const iconInputGroup = document.getElementById('iconInputGroup');
+  const iconPicker = TabMasterIcons.createPicker();
+  iconInputGroup.appendChild(iconPicker.element);
   const emojiInputGroup = document.getElementById('emojiInputGroup');
   const imageInputGroup = document.getElementById('imageInputGroup');
 
@@ -200,14 +204,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Toggle Icon Input Type
-  radioIconEmoji.addEventListener('change', () => {
-    emojiInputGroup.classList.remove('hidden');
-    imageInputGroup.classList.add('hidden');
-  });
-
-  radioIconImage.addEventListener('change', () => {
-    emojiInputGroup.classList.add('hidden');
-    imageInputGroup.classList.remove('hidden');
+  function showIconInput(type) {
+    emojiInputGroup.classList.toggle('hidden', type !== 'emoji');
+    iconInputGroup.classList.toggle('hidden', type !== 'icon');
+    imageInputGroup.classList.toggle('hidden', type !== 'image');
+  }
+  [radioIconEmoji, radioIconIcon, radioIconImage].forEach((radio) => {
+    radio.addEventListener('change', () => showIconInput(radio.value));
   });
 
   // Image Upload Handler
@@ -252,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function loadShortcut() {
     chrome.commands.getAll((commands) => {
-      const command = (commands || []).find((c) => c.name === 'open-customizer');
+      const command = (commands || []).find((c) => c.name === '_execute_action');
       const shortcut = command && command.shortcut;
       shortcutValue.textContent = shortcut || 'Not set';
       shortcutValue.classList.toggle('unset', !shortcut);
@@ -293,6 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (rule.actionIconType === 'image') {
           iconHtml = `<img src="${escapeHtml(rule.actionIconValue)}" alt="">`;
         }
+        const isBuiltIn = rule.actionIconType === 'icon' && TabMasterIcons.has(rule.actionIconValue);
 
         // Build Title snippet
         const titleSnippet = rule.actionTitle
@@ -335,6 +339,9 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         `;
 
+        if (isBuiltIn) {
+          li.querySelector('.rule-icon-preview').appendChild(TabMasterIcons.createBadge(rule.actionIconValue, rule.actionIconColor, 24));
+        }
         li.querySelector('.edit-btn').addEventListener('click', () => editRule(rule.id));
         li.querySelector('.delete-btn').addEventListener('click', () => deleteRule(rule.id));
 
@@ -345,6 +352,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function openModal(rule = null) {
     ruleForm.reset();
+    iconPicker.set({ id: '', color: TabMasterIcons.DEFAULT_COLOR });
     imagePreview.innerHTML = '<span class="preview-placeholder">No image selected</span>';
     currentImageBase64 = '';
 
@@ -358,21 +366,22 @@ document.addEventListener('DOMContentLoaded', () => {
       if (rule.actionIconType === 'emoji') {
         radioIconEmoji.checked = true;
         actionEmoji.value = rule.actionIconValue;
-        emojiInputGroup.classList.remove('hidden');
-        imageInputGroup.classList.add('hidden');
+        showIconInput('emoji');
+      } else if (rule.actionIconType === 'icon') {
+        radioIconIcon.checked = true;
+        iconPicker.set({ id: rule.actionIconValue, color: rule.actionIconColor });
+        showIconInput('icon');
       } else {
         radioIconImage.checked = true;
         currentImageBase64 = rule.actionIconValue;
         imagePreview.innerHTML = `<img src="${currentImageBase64}" alt="Preview" />`;
-        emojiInputGroup.classList.add('hidden');
-        imageInputGroup.classList.remove('hidden');
+        showIconInput('image');
       }
     } else {
       modalTitle.textContent = 'New rule';
       editingRuleId = null;
       radioIconEmoji.checked = true;
-      emojiInputGroup.classList.remove('hidden');
-      imageInputGroup.classList.add('hidden');
+      showIconInput('emoji');
     }
 
     ruleModal.classList.remove('hidden');
@@ -392,14 +401,16 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const iconType = radioIconEmoji.checked ? 'emoji' : radioIconIcon.checked ? 'icon' : 'image';
     const newRule = {
       id: editingRuleId || generateId(),
       conditionType: conditionType.value,
       conditionValue: cVal,
       actionTitle: actionTitle.value.trim(),
-      actionIconType: radioIconEmoji.checked ? 'emoji' : 'image',
-      actionIconValue: radioIconEmoji.checked ? actionEmoji.value.trim() : currentImageBase64
+      actionIconType: iconType,
+      actionIconValue: iconType === 'emoji' ? actionEmoji.value.trim() : iconType === 'icon' ? iconPicker.value.id : currentImageBase64
     };
+    if (iconType === 'icon') newRule.actionIconColor = iconPicker.value.color;
 
     if (editingRuleId) {
       const index = currentRules.findIndex(r => r.id === editingRuleId);
